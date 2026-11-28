@@ -134,7 +134,7 @@ describe("PROFILE public profile", () => {
     expect(JSON.stringify(res.body)).not.toContain("bob@example.com");
   });
 
-  it("PROFILE-005 has no challenges to show until a challenge feature exists", async () => {
+  it("PROFILE-005 returns no challenges when the user has not shared any", async () => {
     const res = await openProfile(alice.id, bob.id);
     expect(res.body.profile.challenges).toEqual([]);
     expect(Array.isArray(res.body.profile.challenges)).toBe(true);
@@ -143,6 +143,40 @@ describe("PROFILE public profile", () => {
   it("PROFILE-006 reports unknown users and requires a token", async () => {
     expect((await openProfile(alice.id, "user_missing")).status).toBe(404);
     expect((await request(app).get(`/api/users/${bob.id}/profile`)).status).toBe(401);
+  });
+
+  it("PROFILE-011 shows shared challenges only, and follows visibility changes", async () => {
+    const shared = fakePrisma.seed.challenge({ name: "Public bike challenge", organizerId: "org_1" });
+    const hidden = fakePrisma.seed.challenge({ name: "Secret challenge", organizerId: "org_1" });
+    const sharedMembership = fakePrisma.seed.challengeParticipant({
+      challengeId: shared.id,
+      userId: bob.id,
+      isPublic: true,
+    });
+    fakePrisma.seed.challengeParticipant({
+      challengeId: hidden.id,
+      userId: bob.id,
+      isPublic: false,
+    });
+
+    const before = await openProfile(alice.id, bob.id);
+    expect(before.body.profile.challenges).toHaveLength(1);
+    expect(before.body.profile.challenges[0]).toMatchObject({
+      id: shared.id,
+      name: "Public bike challenge",
+    });
+    expect(JSON.stringify(before.body)).not.toContain("Secret challenge");
+    expect(JSON.stringify(before.body)).not.toContain("passwordHash");
+
+    const changed = await request(app)
+      .patch(`/api/challenges/${shared.id}/participation`)
+      .set(auth(tokenFor(bob.id)))
+      .send({ isPublic: false });
+    expect(changed.status).toBe(200);
+
+    const after = await openProfile(alice.id, bob.id);
+    expect(after.body.profile.challenges).toEqual([]);
+    expect(fakePrisma._challengeParticipants().find((p) => p.id === sharedMembership.id)?.isPublic).toBe(false);
   });
 });
 

@@ -20,12 +20,17 @@ const TREND_DAYS = 7;
  * not the underlying activity logs, goals or account fields.
  */
 export async function buildPublicProfile(userId: string) {
-  const [goals, privacy] = await Promise.all([
+  const [goals, privacy, memberships] = await Promise.all([
     prisma.goal.findMany({
       where: { userId, isPublic: true },
       orderBy: { createdAt: "desc" },
     }),
     prisma.privacySetting.findUnique({ where: { userId } }),
+    prisma.challengeParticipant.findMany({
+      where: { userId, isPublic: true },
+      orderBy: { joinedAt: "desc" },
+      select: { challengeId: true, joinedAt: true },
+    }),
   ]);
 
   const publicGoals = goals as GoalRow[];
@@ -47,14 +52,27 @@ export async function buildPublicProfile(userId: string) {
       })) as ActivityRow[])
     : [];
 
+  // Only memberships the owner marked public are projected. A private
+  // membership stays in the database and never reaches the profile payload.
+  const challengeIds = memberships.map((m) => m.challengeId);
+  const sharedChallenges = challengeIds.length > 0
+    ? await prisma.challenge.findMany({
+        where: { id: { in: challengeIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const namesById = new Map(sharedChallenges.map((c) => [c.id, c.name]));
+
   return {
     goals: publicGoals.map((goal) => {
       const { id, name, targetValue, targetUnit, category, deadline, progress } = withProgress(goal, activities);
       return { id, name, targetValue, targetUnit, category, deadline, progress };
     }),
-    // Challenges are not part of the app yet. Nothing joins this list until a
-    // challenge feature exists, so private challenges cannot leak here.
-    challenges: [] as { id: string; name: string; joinedAt: string }[],
+    challenges: memberships.map((m) => ({
+      id: m.challengeId,
+      name: namesById.get(m.challengeId) ?? "Challenge",
+      joinedAt: m.joinedAt.toISOString(),
+    })),
     trends: showTrends ? trendsFrom(recent, since) : null,
   };
 }

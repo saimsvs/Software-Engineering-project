@@ -186,7 +186,7 @@ Notes:
 
 User story: *As a user, I want to connect with other users so that I can interact with people interested in sustainability.*
 
-Sending a request from a challenge forum is **not implemented yet** (no challenge/forum feature exists); the Connect action lives in the Community tab for now.
+The Connect action lives in the Community tab and in every challenge's forum. Forum participants are public-only, so private memberships and private goals cannot be used to find someone.
 
 | ID | Title | Priority | Preconditions | Steps | Expected Result |
 |---|---|---:|---|---|---|

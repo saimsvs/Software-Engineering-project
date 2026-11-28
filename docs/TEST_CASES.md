@@ -104,7 +104,7 @@ These need a device or emulator, because they depend on the network switching on
 - **Strangers can't delete.** A third user gets "not found" and the connection survives.
 - **Auth everywhere.** Every users/connections endpoint refuses requests without a token.
 
-Sending a request from a challenge forum isn't built yet — there's no forum feature. The Connect action lives in the Community tab, and the same API call can be reused when the forum exists.
+The same Connect action also lives in each challenge's forum, so you can reach someone through a challenge as well as through the Community tab.
 
 ---
 
@@ -118,7 +118,19 @@ Sending a request from a challenge forum isn't built yet — there's no forum fe
 - **Privacy controls are reachable.** Privacy settings are opened from Profile → Privacy & Location; goals have their own per-goal sharing action.
 - **Unknown user / no token.** An unknown profile returns "User not found", and the endpoint refuses requests without a login token.
 
-Challenges aren't a feature in the app yet, so there are no challenge memberships to share. The profile deliberately shows an empty "Public challenges" state rather than inventing data; when challenges are added they must follow the same public-only rule.
+Challenges now have memberships, but a membership appears on a public profile only when the participant shares it. Private memberships are filtered out on the server, and the profile links shared challenges to their forums.
+
+---
+
+## Challenge forum
+
+- **Open a forum.** Challenges listed in Community open a forum with the challenge details and its public participants.
+- **Join.** Joining is private by default; a participant can then share or hide their membership at any time. Leaving removes it everywhere.
+- **Public participants only.** Someone who keeps their membership private does not appear in the forum, and neither do you when yours is private.
+- **Public goals only.** A participant's forum row shows only goals they marked public. Private goals are never sent to the forum.
+- **Connect from the forum.** Tapping Connect on a participant sends a connection request. It shows Requested afterwards, or Connected if you're already connected.
+- **View their profile.** Tapping a participant's name opens their public profile, which still shows only what they chose to share.
+- **Login required.** The forum refuses requests without a token and returns "Challenge not found" for an unknown challenge.
 
 ---
 
@@ -158,7 +170,7 @@ Team CarbonTrail's Definition of Done applies to every user story completed in S
 > - ☐ The Trello card is updated to Done.
 > - ☐ The feature is demonstrated and accepted at the sprint review.
 
-### Evidence for the public-profile story
+### Evidence for the public-profile and forum stories
 
-`PROFILE-001…010` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, the empty challenges state, authentication and ownership, and the goal visibility toggle. The profile suite passes 10/10; backend and frontend TypeScript checks pass. The full suite reports 71 tests with 66 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this story. Challenges are intentionally deferred, so no challenge membership is shared yet. Device/emulator confirmation, PR approval, applying the existing migrations on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
+`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…004` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, and auth/not-found cases. Both suites pass, backend and frontend TypeScript checks pass, and the full suite reports 118 tests with 113 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including the new `ChallengeParticipant` table) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
 

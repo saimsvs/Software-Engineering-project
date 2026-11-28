@@ -24,6 +24,7 @@ model User {
   connectionsAsA    Connection[]            @relation("ConnectionUserA")
   connectionsAsB    Connection[]            @relation("ConnectionUserB")
   connectionRequests Connection[]           @relation("ConnectionRequester")
+  challengeParticipations ChallengeParticipant[]
 }
 
 model Connection {
@@ -136,9 +137,26 @@ model Challenge {
   updatedAt     DateTime  @updatedAt
 
   organizer     Organizer @relation(fields: [organizerId], references: [organizerId], onDelete: Restrict)
+  participants  ChallengeParticipant[]
 
   @@index([startDate, endDate])
   @@index([organizerId])
+}
+
+/// One user's membership in a challenge. Membership is private by default:
+/// only rows with isPublic are shown in the forum and on public profiles.
+model ChallengeParticipant {
+  id          String    @id @default(cuid())
+  userId      String
+  challengeId String
+  joinedAt    DateTime  @default(now())
+  isPublic    Boolean   @default(false)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+  @@index([challengeId, isPublic])
 }
 
 

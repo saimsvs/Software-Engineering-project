@@ -78,6 +78,8 @@ export function createFakePrisma() {
   let goals: Row[] = [];
   let privacySettings: Row[] = [];
   let areaContributions: Row[] = [];
+  let challenges: Row[] = [];
+  let challengeParticipants: Row[] = [];
 
   const nextId = (prefix: string) => `${prefix}_${++seq}`;
   // Monotonic timestamps keep "order by createdAt" deterministic in tests.
@@ -291,6 +293,52 @@ export function createFakePrisma() {
     },
   };
 
+  const challenge = {
+    findUnique: async ({ where, select }: any = {}) => {
+      const row = challenges.find((c) => matches(c, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(challenges.filter((c) => matches(c, where)), orderBy);
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("challenge"), createdAt: now(), updatedAt: now(), ...data };
+      challenges.push(row);
+      return { ...row };
+    },
+  };
+
+  const challengeParticipant = {
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("participation"), joinedAt: now(), isPublic: false, ...data };
+      challengeParticipants.push(row);
+      return { ...row };
+    },
+    findFirst: async ({ where, select }: any = {}) => {
+      const row = challengeParticipants.find((p) => matches(p, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(
+        challengeParticipants.filter((p) => matches(p, where)),
+        orderBy
+      );
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    update: async ({ where, data }: any) => {
+      const row = challengeParticipants.find((p) => matches(p, where));
+      if (!row) throw new Error("Challenge participant not found");
+      Object.assign(row, data);
+      return { ...row };
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = challengeParticipants.length;
+      challengeParticipants = challengeParticipants.filter((p) => !matches(p, where));
+      return { count: before - challengeParticipants.length };
+    },
+  };
+
   return {
     user,
     emailVerificationCode,
@@ -300,6 +348,8 @@ export function createFakePrisma() {
     goal,
     privacySetting,
     areaContribution,
+    challenge,
+    challengeParticipant,
     // The privacy route turns sharing off in a transaction (upsert + cleanup).
     $transaction: async (operations: Promise<any>[]) => Promise.all(operations),
 
@@ -313,6 +363,8 @@ export function createFakePrisma() {
       goals = [];
       privacySettings = [];
       areaContributions = [];
+      challenges = [];
+      challengeParticipants = [];
     },
 
     seed: {
@@ -387,6 +439,33 @@ export function createFakePrisma() {
         privacySettings.push(row);
         return { ...row };
       },
+      challenge(data: Row) {
+        const row: Row = {
+          id: nextId("challenge"),
+          name: "Test challenge",
+          description: "A challenge for tests",
+          targetValue: 5,
+          targetUnit: "activities",
+          startDate: new Date(Date.now() - 86400000),
+          endDate: new Date(Date.now() + 7 * 86400000),
+          activityRules: { activityIds: ["cycle"], instructions: "Cycle" },
+          createdAt: now(),
+          updatedAt: now(),
+          ...data,
+        };
+        challenges.push(row);
+        return { ...row };
+      },
+      challengeParticipant(data: Row) {
+        const row: Row = {
+          id: nextId("participation"),
+          joinedAt: now(),
+          isPublic: false,
+          ...data,
+        };
+        challengeParticipants.push(row);
+        return { ...row };
+      },
     },
 
     // Escape hatches for assertions.
@@ -397,5 +476,7 @@ export function createFakePrisma() {
     _connections: () => connections,
     _goals: () => goals,
     _privacySettings: () => privacySettings,
+    _challenges: () => challenges,
+    _challengeParticipants: () => challengeParticipants,
   };
 }

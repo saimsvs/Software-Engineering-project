@@ -7,6 +7,7 @@ import authRoutes from "./routes/auth.js";
 import featuresRoutes from "./routes/features.js";
 import { connectionsRouter, usersRouter } from "./routes/social.js";
 import challengeRoutes from "./routes/challenges.js";
+import { challengeForumRouter } from "./routes/challengeForum.js";
 
 export function createApp() {
   const app = express();
@@ -31,6 +32,9 @@ export function createApp() {
 
   // US13 — Create Challenge
   app.use("/api/challenges", challengeRoutes);
+
+  // Challenge forum — public participants, public goals and connections.
+  app.use("/api/challenges", challengeForumRouter);
 
   return app;
 }

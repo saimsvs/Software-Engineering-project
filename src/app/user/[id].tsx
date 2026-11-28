@@ -171,14 +171,33 @@ export default function PublicProfileScreen() {
             )}
 
             <Text style={s.sectionTitle}>Public challenges</Text>
-            <View style={s.card}>
-              <Ionicons name="trophy-outline" size={20} color={UI.green} />
-              <Text style={s.muted}>
-                {profile.challenges.length === 0
-                  ? "No public challenges to show. Challenges aren't available in the app yet."
-                  : profile.challenges.map((c) => c.name).join(", ")}
-              </Text>
-            </View>
+            {profile.challenges.length === 0 ? (
+              <View style={s.card}>
+                <Ionicons name="trophy-outline" size={20} color={UI.green} />
+                <Text style={s.muted}>No public challenges to show.</Text>
+              </View>
+            ) : (
+              profile.challenges.map((challenge) => (
+                <TouchableOpacity
+                  key={challenge.id}
+                  style={s.card}
+                  activeOpacity={0.6}
+                  onPress={() =>
+                    router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } })
+                  }
+                  accessibilityLabel={`Open ${challenge.name} forum`}
+                >
+                  <View style={s.goalTop}>
+                    <Ionicons name="trophy-outline" size={18} color={UI.green} />
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <Text style={s.challengeName}>{challenge.name}</Text>
+                      <Text style={s.muted}>Joined {challenge.joinedAt.slice(0, 10)}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={UI.muted} />
+                  </View>
+                </TouchableOpacity>
+              ))
+            )}
 
             <Text style={s.sectionTitle}>Estimated-emission trends</Text>
             {profile.trends ? (
@@ -224,8 +243,8 @@ export default function PublicProfileScreen() {
             <Text style={s.sectionTitle}>Your sharing settings</Text>
             <View style={s.card}>
               <Text style={s.muted}>
-                Control what appears on your own public profile in Privacy settings, and share
-                individual goals from My Goals.
+                Control what appears on your own public profile in Privacy settings, share individual
+                goals from My Goals, and share challenge memberships from a challenge forum.
               </Text>
               <View style={s.settingsRow}>
                 <TouchableOpacity style={s.settingBtn} onPress={() => router.push("/privacy")}>
@@ -281,6 +300,7 @@ const s = StyleSheet.create({
   muted: { fontSize: 13, color: UI.muted, lineHeight: 19 },
   goalTop: { flexDirection: "row", alignItems: "flex-start" },
   goalName: { fontSize: 15, fontWeight: "700", color: UI.ink },
+  challengeName: { fontSize: 15, fontWeight: "700", color: UI.ink },
   publicChip: {
     backgroundColor: UI.greenSoft,
     borderRadius: 999,

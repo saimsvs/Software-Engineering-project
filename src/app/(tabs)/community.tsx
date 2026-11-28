@@ -44,6 +44,12 @@ type RequestItem = {
   user: { id: string; name: string; username: string };
 };
 
+type ChallengeItem = {
+  id: string;
+  name: string;
+  status?: "upcoming" | "active" | "completed";
+};
+
 function initials(name: string): string {
   return name.trim().charAt(0).toUpperCase() || "?";
 }
@@ -54,6 +60,7 @@ export default function CommunityScreen() {
   const [people, setPeople] = useState<Person[]>([]);
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
   const [requests, setRequests] = useState<RequestItem[]>([]);
+  const [challenges, setChallenges] = useState<ChallengeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -67,9 +74,10 @@ export default function CommunityScreen() {
 
     (async () => {
       try {
-        const [connectionsRes, requestsRes] = await Promise.all([
+        const [connectionsRes, requestsRes, challengesRes] = await Promise.all([
           apiFetch("/api/connections"),
           apiFetch("/api/connections/requests"),
+          apiFetch("/api/challenges"),
         ]);
         if (cancelled) return;
 
@@ -83,6 +91,12 @@ export default function CommunityScreen() {
           const data = await requestsRes.json();
           if (!cancelled && Array.isArray(data.requests)) {
             setRequests(data.requests);
+          }
+        }
+        if (challengesRes.ok) {
+          const data = await challengesRes.json();
+          if (!cancelled && Array.isArray(data.challenges)) {
+            setChallenges(data.challenges);
           }
         }
       } catch {
@@ -186,6 +200,9 @@ export default function CommunityScreen() {
   // Tapping the person (but not their action button) opens the public profile.
   const openProfile = (user: { id: string; name: string }) =>
     router.push({ pathname: "/user/[id]", params: { id: user.id } });
+
+  const openForum = (challenge: ChallengeItem) =>
+    router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } });
 
   const renderPersonAction = (person: Person) => {
     if (person.relationship === "connected") {
@@ -352,6 +369,32 @@ export default function CommunityScreen() {
           </>
         )}
 
+        {challenges.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Challenges</Text>
+            {challenges.map((challenge) => (
+              <TouchableOpacity
+                key={challenge.id}
+                style={styles.card}
+                activeOpacity={0.6}
+                onPress={() => openForum(challenge)}
+                accessibilityLabel={`Open ${challenge.name} forum`}
+              >
+                <View style={styles.avatar}>
+                  <Ionicons name="trophy-outline" size={20} color={GREEN} />
+                </View>
+                <View style={styles.personInfo}>
+                  <Text style={styles.personName}>{challenge.name}</Text>
+                  <Text style={styles.personMeta}>
+                    {challenge.status ? `${challenge.status} · ` : ""}Open forum
+                  </Text>
+                </View>
+                <Text style={styles.chevron}>›</Text>
+              </TouchableOpacity>
+            ))}
+          </>
+        )}
+
         <Text style={styles.sectionTitle}>
           {query.trim() ? "Search Results" : "Discover People"}
         </Text>
@@ -481,6 +524,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   statusPillText: { color: GREEN, fontSize: 12, fontWeight: "600" },
+  chevron: { fontSize: 22, color: GRAY, marginLeft: 8 },
 
   empty: {
     fontSize: 14,
