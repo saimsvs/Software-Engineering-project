@@ -21,6 +21,7 @@
 - Basic UI/navigation: auth screens, verify screen, log flow, organizer blank screen.
 - Connections: discover/search users, send request, accept/reject, list connections, remove connection, duplicate prevention.
 - Browsing challenges: public challenge list with name, target, duration, rules and computed status; open details.
+- Joining challenges: active/upcoming only, one membership per regular user, recorded participation, and forum access.
 - Challenge forums: participant-only access, public-only participants and goals, leaderboard, and forum posts (create/read/delete).
 
 **Out of scope (for now)**
@@ -84,7 +85,7 @@ Notes:
 | `backend/tests/connections.test.ts` | User discovery/search, requests, accept/reject, duplicate prevention, removal |
 | `backend/tests/profile.test.ts` | Public profiles, public-only goals/memberships, opt-in trends, privacy ownership |
 | `backend/tests/challenges.test.ts` | Challenge creation/editing, public browse list with target/duration/rules/status |
-| `backend/tests/forum.test.ts` | Participant-only forums, public participants/goals, leaderboard, joined challenges, and posts |
+| `backend/tests/forum.test.ts` | Joining challenges (status, single membership, regular-user role), participant-only forums, public participants/goals, leaderboard, joined challenges, and posts |
 | `backend/tests/health.test.ts` | Health endpoint smoke test |
 
 ### 1.5 Entry / Exit Criteria
@@ -230,7 +231,24 @@ User story: *As a user, I want to browse available challenges so that I can find
 
 `BROWSE-001` is automated in `backend/tests/challenges.test.ts`; the UI cases need an emulator/device tap-through.
 
-### 2.9 Joined challenges dashboard
+### 2.9 Joining a challenge
+
+User story: *As a user, I want to join a challenge so that my progress can be tracked.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| JOIN-001 | Join an active challenge | P0 | Logged-in regular user; active challenge exists | POST `/api/challenges/:id/join` with `{}`, then open the forum. | 201 with a private participation containing challenge/user/join time; exactly one `ChallengeParticipant` row; forum returns 200 with your membership. |
+| JOIN-002 | Join an upcoming challenge | P0 | Upcoming challenge exists | POST the join endpoint. | 201 and one recorded membership; the challenge appears under My Challenges. |
+| JOIN-003 | Completed challenge rejected | P0 | Completed challenge exists | POST the join endpoint. | 409 "Challenge has already ended"; no membership is created and the forum stays 403. |
+| JOIN-004 | Duplicate join rejected | P0 | User already joined | POST the join endpoint again. | 409 `ALREADY_JOINED`; still exactly one membership and its visibility is unchanged. |
+| JOIN-005 | Regular user accounts only | P0 | Organizer token and roleless token available | POST the join endpoint with each token. | 403 for both; no membership is created. |
+| JOIN-006 | Auth and real challenge required | P1 | No token; unknown challenge id | POST without a token, then with a valid token and unknown id. | 401 and 404 respectively; no membership is created. |
+| JOIN-UI-001 | Join from challenge details | P0 | Logged in; active/upcoming challenge not joined | Open the challenge and tap Join privately or Join & share. | Join succeeds, the prompt is replaced by the leaderboard/participants/posts, and the chosen visibility is shown. |
+| JOIN-UI-002 | Completed challenge has no join action | P0 | Completed challenge not joined | Open its details. | An ended message is shown; no join buttons appear and joining is not possible. |
+
+`JOIN-001…006` are automated in `backend/tests/forum.test.ts`; the UI cases need an emulator/device tap-through.
+
+### 2.10 Joined challenges dashboard
 
 User story: *As a user, I want to see my joined challenges on my dashboard so that I can track them easily.*
 
@@ -244,7 +262,7 @@ User story: *As a user, I want to see my joined challenges on my dashboard so th
 
 Verified by `FORUM-005`, `FORUM-006` and `FORUM-004` in `backend/tests/forum.test.ts`.
 
-### 2.10 Challenge forum posts
+### 2.11 Challenge forum posts
 
 User story: *As a challenge participant, I want to post updates in my challenge's forum so that I can share progress and interact with other participants.*
 
@@ -258,7 +276,7 @@ User story: *As a challenge participant, I want to post updates in my challenge'
 
 The API cases (`FORUM-007…009`) are automated in `backend/tests/forum.test.ts`; non-participant access is also covered by `FORUM-004`. The UI cases need an emulator/device tap-through.
 
-### 2.11 Automation Coverage Map
+### 2.12 Automation Coverage Map
 
 Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real email).
 
@@ -271,6 +289,7 @@ Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real 
 | ACT-001…007 | SEC-001–004 spot-check against the deployed API |
 | CONN-001…021 | Community tab interaction (tap-through, keyboard, pull-to-refresh) |
 | BROWSE-001 | BROWSE-UI-001…003 (Challenges tab cards, status grouping, details tap-through) |
+| JOIN-001…006 | JOIN-UI-001…002 (join buttons, forum unlock, completed-challenge message) |
 | FORUM-001…009, PROFILE-001…011 | Dashboard/challenge screen tap-through; forum connect, leaderboard and post composer/delete UI |
 | SEC-002 (hash-at-rest), SEC-004 | Exploratory / usability sessions |
 

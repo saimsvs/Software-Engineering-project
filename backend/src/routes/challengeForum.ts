@@ -1,10 +1,9 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
-import { requireAuth } from "../middleware/auth.js";
+import { requireAuth, requireRegularUser } from "../middleware/auth.js";
 import { connectionsFor, otherUserId, relationship, PUBLIC_USER } from "./social.js";
 import { challengeProgress, challengeStatus, type ActivityForProgress } from "../services/challengeProgress.js";
-import { activityIdsForChallenge } from "../services/challengeProgress.js";
 
 /**
  * The challenge forum is built from memberships the participants chose to
@@ -85,6 +84,15 @@ function participationView(p: Participation) {
     joinedAt: p.joinedAt.toISOString(),
     isPublic: p.isPublic,
   };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
 }
 
 challengeForumRouter.get("/:id/forum", requireParticipant, async (req, res) => {
@@ -281,39 +289,49 @@ challengeForumRouter.delete("/:id/posts/:postId", requireParticipant, async (req
   res.json({ message: "Post deleted" });
 });
 
-challengeForumRouter.post("/:id/join", async (req, res) => {
+challengeForumRouter.post("/:id/join", requireRegularUser, async (req, res) => {
   const parsed = joinSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ message: "Invalid participation details" });
 
   const challengeId = String(req.params.id);
   const challenge = await prisma.challenge.findUnique({
     where: { id: challengeId },
-    select: { id: true },
+    select: { id: true, startDate: true, endDate: true },
   });
   if (!challenge) return res.status(404).json({ message: "Challenge not found" });
+  if (challengeStatus(challenge) === "completed") {
+    return res.status(409).json({ message: "Challenge has already ended" });
+  }
 
   const existing = await prisma.challengeParticipant.findFirst({
     where: { challengeId, userId: req.userId! },
   });
   if (existing) {
-    // Joining twice is harmless; only an explicit request changes visibility.
-    const updated = parsed.data.isPublic === undefined
-      ? existing
-      : await prisma.challengeParticipant.update({
-          where: { id: existing.id },
-          data: { isPublic: parsed.data.isPublic },
-        });
-    return res.json({ participation: participationView(updated as Participation) });
+    return res.status(409).json({
+      code: "ALREADY_JOINED",
+      message: "You have already joined this challenge",
+    });
   }
 
-  const created = await prisma.challengeParticipant.create({
-    data: {
-      challengeId,
-      userId: req.userId!,
-      isPublic: parsed.data.isPublic ?? false,
-    },
-  });
-  res.status(201).json({ participation: participationView(created as Participation) });
+  try {
+    const created = await prisma.challengeParticipant.create({
+      data: {
+        challengeId,
+        userId: req.userId!,
+        isPublic: parsed.data.isPublic ?? false,
+      },
+    });
+    res.status(201).json({ participation: participationView(created as Participation) });
+  } catch (error) {
+    // The database unique constraint is the final guard against concurrent joins.
+    if (isUniqueViolation(error)) {
+      return res.status(409).json({
+        code: "ALREADY_JOINED",
+        message: "You have already joined this challenge",
+      });
+    }
+    throw error;
+  }
 });
 
 challengeForumRouter.patch("/:id/participation", requireParticipant, async (req, res) => {

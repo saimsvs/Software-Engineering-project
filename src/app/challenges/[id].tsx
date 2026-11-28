@@ -8,8 +8,8 @@ import {
 } from "@/utils/challengeDisplay";
 import { apiFetch } from "@/utils/api";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -169,9 +169,11 @@ export default function ChallengeForumScreen() {
     }
   }, [challengeId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
   async function run(
     key: string,
@@ -292,6 +294,7 @@ export default function ChallengeForumScreen() {
     request_received: "Wants to connect",
   };
   const shownChallenge = details ?? forum?.challenge ?? null;
+  const completed = shownChallenge?.status === "completed";
 
   return (
     <SafeAreaView style={s.safe} edges={["bottom"]}>
@@ -359,23 +362,29 @@ export default function ChallengeForumScreen() {
         {notJoined && !loading && (
           <View style={s.card}>
             <Text style={s.body}>Only participants can see this forum and its posts.</Text>
-            <Text style={s.muted}>Join to share progress with the other participants.</Text>
-            <View style={s.btnRow}>
-              <TouchableOpacity
-                style={s.btn}
-                disabled={busyId === "join"}
-                onPress={() => join(false)}
-              >
-                <Text style={s.btnText}>Join privately</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.btn, s.btnFilled]}
-                disabled={busyId === "join"}
-                onPress={() => join(true)}
-              >
-                <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
-              </TouchableOpacity>
-            </View>
+            {completed ? (
+              <Text style={s.muted}>This challenge has ended, so new participants can&apos;t join.</Text>
+            ) : (
+              <>
+                <Text style={s.muted}>Join to unlock the forum and share progress.</Text>
+                <View style={s.btnRow}>
+                  <TouchableOpacity
+                    style={s.btn}
+                    disabled={busyId === "join"}
+                    onPress={() => join(false)}
+                  >
+                    <Text style={s.btnText}>Join privately</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.btn, s.btnFilled]}
+                    disabled={busyId === "join"}
+                    onPress={() => join(true)}
+                  >
+                    <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         )}
 
@@ -423,7 +432,7 @@ export default function ChallengeForumScreen() {
                 <>
                   <View style={s.rowBetween}>
                     <Text style={s.body}>
-                      You're in · {forum.me.isPublic ? "Public" : "Private"}
+                      You&apos;re in · {forum.me.isPublic ? "Public" : "Private"}
                     </Text>
                     <TouchableOpacity
                       style={s.btn}
@@ -455,22 +464,26 @@ export default function ChallengeForumScreen() {
               ) : (
                 <>
                   <Text style={s.body}>Join to meet other participants. You can share it later.</Text>
-                  <View style={s.btnRow}>
-                    <TouchableOpacity
-                      style={s.btn}
-                      disabled={busyId === "join"}
-                      onPress={() => join(false)}
-                    >
-                      <Text style={s.btnText}>Join privately</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[s.btn, s.btnFilled]}
-                      disabled={busyId === "join"}
-                      onPress={() => join(true)}
-                    >
-                      <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
-                    </TouchableOpacity>
-                  </View>
+                  {completed ? (
+                    <Text style={s.muted}>This challenge has ended, so new participants can&apos;t join.</Text>
+                  ) : (
+                    <View style={s.btnRow}>
+                      <TouchableOpacity
+                        style={s.btn}
+                        disabled={busyId === "join"}
+                        onPress={() => join(false)}
+                      >
+                        <Text style={s.btnText}>Join privately</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.btn, s.btnFilled]}
+                        disabled={busyId === "join"}
+                        onPress={() => join(true)}
+                      >
+                        <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </>
               )}
               <Text style={s.note}>

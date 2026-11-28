@@ -45,6 +45,120 @@ beforeEach(() => {
   challenge = fakePrisma.seed.challenge({ name: "Bike more", organizerId: "org_1" });
 });
 
+describe("JOIN challenges", () => {
+  const joinAs = (userId: string, challengeId: string, body: unknown = {}) =>
+    request(app)
+      .post(`/api/challenges/${challengeId}/join`)
+      .set(auth(tokenFor(userId)))
+      .send(body);
+
+  it("JOIN-001 joins an active challenge and unlocks its forum", async () => {
+    const joined = await joinAs(alice.id, challenge.id);
+
+    expect(joined.status).toBe(201);
+    expect(joined.body.participation).toMatchObject({
+      challengeId: challenge.id,
+      userId: alice.id,
+      isPublic: false,
+    });
+    expect(joined.body.participation.joinedAt).toBeTruthy();
+
+    const memberships = fakePrisma._challengeParticipants();
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0]).toMatchObject({
+      challengeId: challenge.id,
+      userId: alice.id,
+      isPublic: false,
+    });
+    expect(memberships[0].joinedAt).toBeInstanceOf(Date);
+
+    const forum = await openForum(alice.id, challenge.id);
+    expect(forum.status).toBe(200);
+    expect(forum.body.me).toMatchObject({ userId: alice.id, challengeId: challenge.id });
+  });
+
+  it("JOIN-002 joins an upcoming challenge", async () => {
+    const upcoming = fakePrisma.seed.challenge({
+      name: "Next month",
+      startDate: future,
+      endDate: new Date(Date.now() + 14 * 86400000),
+    });
+
+    const joined = await joinAs(bob.id, upcoming.id);
+
+    expect(joined.status).toBe(201);
+    expect(joined.body.participation.challengeId).toBe(upcoming.id);
+    expect(fakePrisma._challengeParticipants()).toHaveLength(1);
+  });
+
+  it("JOIN-003 rejects joining a completed challenge", async () => {
+    const completed = fakePrisma.seed.challenge({
+      name: "Last month",
+      startDate: new Date(Date.now() - 14 * 86400000),
+      endDate: new Date(Date.now() - 7 * 86400000),
+    });
+
+    const joined = await joinAs(alice.id, completed.id);
+
+    expect(joined.status).toBe(409);
+    expect(joined.body.message).toMatch(/ended/i);
+    expect(fakePrisma._challengeParticipants()).toHaveLength(0);
+    expect((await openForum(alice.id, completed.id)).status).toBe(403);
+  });
+
+  it("JOIN-004 cannot join the same challenge twice", async () => {
+    const first = await joinAs(alice.id, challenge.id);
+    expect(first.status).toBe(201);
+
+    const second = await joinAs(alice.id, challenge.id, { isPublic: true });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("ALREADY_JOINED");
+
+    const memberships = fakePrisma._challengeParticipants();
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0].isPublic).toBe(false);
+  });
+
+  it("JOIN-005 only regular user accounts can join", async () => {
+    const organizer = fakePrisma.seed.organizer({
+      name: "Org",
+      email: "org@example.com",
+      passwordHash: "irrelevant-for-join-tests",
+      organizerId: "org_1",
+    });
+    const organizerToken = jwt.sign(
+      { userId: organizer.organizerId, role: "organizer" },
+      env.jwtSecret
+    );
+    const rolelessToken = jwt.sign({ userId: alice.id }, env.jwtSecret);
+
+    const asOrganizer = await request(app)
+      .post(`/api/challenges/${challenge.id}/join`)
+      .set(auth(organizerToken))
+      .send({});
+    expect(asOrganizer.status).toBe(403);
+
+    const asRoleless = await request(app)
+      .post(`/api/challenges/${challenge.id}/join`)
+      .set(auth(rolelessToken))
+      .send({});
+    expect(asRoleless.status).toBe(403);
+
+    expect(fakePrisma._challengeParticipants()).toHaveLength(0);
+  });
+
+  it("JOIN-006 requires login and a real challenge", async () => {
+    const anonymous = await request(app)
+      .post(`/api/challenges/${challenge.id}/join`)
+      .send({});
+    expect(anonymous.status).toBe(401);
+
+    const missing = await joinAs(alice.id, "challenge_missing");
+    expect(missing.status).toBe(404);
+    expect(fakePrisma._challengeParticipants()).toHaveLength(0);
+  });
+});
+
 describe("FORUM public participants", () => {
   it("FORUM-001 lists only shared memberships and only public goals", async () => {
     fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: true });
