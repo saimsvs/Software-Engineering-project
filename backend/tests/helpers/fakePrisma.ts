@@ -22,6 +22,10 @@ function matchesValue(value: any, condition: any): boolean {
         : haystack.includes(needle);
     }
     if ("equals" in condition) return value === condition.equals;
+    if ("gte" in condition) return value >= condition.gte;
+    if ("lte" in condition) return value <= condition.lte;
+    if ("gt" in condition) return value > condition.gt;
+    if ("lt" in condition) return value < condition.lt;
   }
   return value === condition;
 }
@@ -71,6 +75,12 @@ export function createFakePrisma() {
   let activities: Row[] = [];
   let organizers: Row[] = [];
   let connections: Row[] = [];
+  let goals: Row[] = [];
+  let privacySettings: Row[] = [];
+  let areaContributions: Row[] = [];
+  let challenges: Row[] = [];
+  let challengeParticipants: Row[] = [];
+  let challengePosts: Row[] = [];
 
   const nextId = (prefix: string) => `${prefix}_${++seq}`;
   // Monotonic timestamps keep "order by createdAt" deterministic in tests.
@@ -226,12 +236,151 @@ export function createFakePrisma() {
       connections.filter((c) => matches(c, where)).length,
   };
 
+  const goal = {
+    create: async ({ data }: any) => {
+      const row: Row = {
+        id: nextId("goal"),
+        isPublic: false,
+        category: null,
+        createdAt: now(),
+        ...data,
+      };
+      goals.push(row);
+      return { ...row };
+    },
+    findMany: async ({ where, orderBy, take }: any = {}) => {
+      const found = sortRows(goals.filter((g) => matches(g, where)), orderBy);
+      return (take ? found.slice(0, take) : found).map((row) => ({ ...row }));
+    },
+    findFirst: async ({ where }: any) => {
+      const row = goals.find((g) => matches(g, where));
+      return row ? { ...row } : null;
+    },
+    update: async ({ where, data }: any) => {
+      const row = goals.find((g) => matches(g, where));
+      if (!row) throw new Error("Goal not found");
+      Object.assign(row, data);
+      return { ...row };
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = goals.length;
+      goals = goals.filter((g) => !matches(g, where));
+      return { count: before - goals.length };
+    },
+  };
+
+  const privacySetting = {
+    findUnique: async ({ where }: any) => {
+      const row = privacySettings.find((s) => matches(s, where));
+      return row ? { ...row } : null;
+    },
+    upsert: async ({ where, create, update }: any) => {
+      const row = privacySettings.find((s) => matches(s, where));
+      if (row) {
+        Object.assign(row, update, { updatedAt: now() });
+        return { ...row };
+      }
+      const created = { ...create, updatedAt: now() };
+      privacySettings.push(created);
+      return { ...created };
+    },
+  };
+
+  const areaContribution = {
+    deleteMany: async ({ where }: any = {}) => {
+      const before = areaContributions.length;
+      areaContributions = areaContributions.filter((c) => !matches(c, where));
+      return { count: before - areaContributions.length };
+    },
+  };
+
+  const challenge = {
+    findUnique: async ({ where, select }: any = {}) => {
+      const row = challenges.find((c) => matches(c, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(challenges.filter((c) => matches(c, where)), orderBy);
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("challenge"), createdAt: now(), updatedAt: now(), ...data };
+      challenges.push(row);
+      return { ...row };
+    },
+  };
+
+  const challengeParticipant = {
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("participation"), joinedAt: now(), isPublic: false, ...data };
+      challengeParticipants.push(row);
+      return { ...row };
+    },
+    findFirst: async ({ where, select }: any = {}) => {
+      const row = challengeParticipants.find((p) => matches(p, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(
+        challengeParticipants.filter((p) => matches(p, where)),
+        orderBy
+      );
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    update: async ({ where, data }: any) => {
+      const row = challengeParticipants.find((p) => matches(p, where));
+      if (!row) throw new Error("Challenge participant not found");
+      Object.assign(row, data);
+      return { ...row };
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = challengeParticipants.length;
+      challengeParticipants = challengeParticipants.filter((p) => !matches(p, where));
+      return { count: before - challengeParticipants.length };
+    },
+  };
+
+  const challengePost = {
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("post"), createdAt: now(), ...data };
+      challengePosts.push(row);
+      return { ...row };
+    },
+    findFirst: async ({ where, select }: any = {}) => {
+      const row = challengePosts.find((p) => matches(p, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(challengePosts.filter((p) => matches(p, where)), orderBy);
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    delete: async ({ where }: any) => {
+      const row = challengePosts.find((p) => matches(p, where));
+      if (!row) throw new Error("Challenge post not found");
+      challengePosts = challengePosts.filter((p) => p !== row);
+      return { ...row };
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = challengePosts.length;
+      challengePosts = challengePosts.filter((p) => !matches(p, where));
+      return { count: before - challengePosts.length };
+    },
+  };
+
   return {
     user,
     emailVerificationCode,
     activityLog,
     organizer,
     connection,
+    goal,
+    privacySetting,
+    areaContribution,
+    challenge,
+    challengeParticipant,
+    challengePost,
+    // The privacy route turns sharing off in a transaction (upsert + cleanup).
+    $transaction: async (operations: Promise<any>[]) => Promise.all(operations),
 
     reset() {
       seq = 0;
@@ -240,6 +389,12 @@ export function createFakePrisma() {
       activities = [];
       organizers = [];
       connections = [];
+      goals = [];
+      privacySettings = [];
+      areaContributions = [];
+      challenges = [];
+      challengeParticipants = [];
+      challengePosts = [];
     },
 
     seed: {
@@ -293,6 +448,59 @@ export function createFakePrisma() {
         connections.push(row);
         return { ...row };
       },
+      goal(data: Row) {
+        const row: Row = {
+          id: nextId("goal"),
+          isPublic: false,
+          category: null,
+          createdAt: now(),
+          ...data,
+        };
+        goals.push(row);
+        return { ...row };
+      },
+      privacySetting(data: Row) {
+        const row: Row = {
+          locationSharingEnabled: false,
+          showTrendsPublic: false,
+          updatedAt: now(),
+          ...data,
+        };
+        privacySettings.push(row);
+        return { ...row };
+      },
+      challenge(data: Row) {
+        const row: Row = {
+          id: nextId("challenge"),
+          name: "Test challenge",
+          description: "A challenge for tests",
+          targetValue: 5,
+          targetUnit: "activities",
+          startDate: new Date(Date.now() - 86400000),
+          endDate: new Date(Date.now() + 7 * 86400000),
+          activityRules: { activityIds: ["cycle"], instructions: "Cycle" },
+          createdAt: now(),
+          updatedAt: now(),
+          ...data,
+        };
+        challenges.push(row);
+        return { ...row };
+      },
+      challengeParticipant(data: Row) {
+        const row: Row = {
+          id: nextId("participation"),
+          joinedAt: now(),
+          isPublic: false,
+          ...data,
+        };
+        challengeParticipants.push(row);
+        return { ...row };
+      },
+      challengePost(data: Row) {
+        const row: Row = { id: nextId("post"), createdAt: now(), ...data };
+        challengePosts.push(row);
+        return { ...row };
+      },
     },
 
     // Escape hatches for assertions.
@@ -301,5 +509,10 @@ export function createFakePrisma() {
     _activities: () => activities,
     _organizers: () => organizers,
     _connections: () => connections,
+    _goals: () => goals,
+    _privacySettings: () => privacySettings,
+    _challenges: () => challenges,
+    _challengeParticipants: () => challengeParticipants,
+    _challengePosts: () => challengePosts,
   };
 }

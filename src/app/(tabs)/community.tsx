@@ -1,6 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { TAB_BAR_CLEARANCE, UI, cardShadow } from "@/constants/ui";
+import {
+  durationText,
+  rulesText,
+  statusLabel,
+  targetText,
+  type ChallengeDisplay,
+} from "@/utils/challengeDisplay";
 import { apiFetch } from "@/utils/api";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -43,15 +51,22 @@ type RequestItem = {
   user: { id: string; name: string; username: string };
 };
 
+type ChallengeItem = ChallengeDisplay & {
+  id: string;
+  name: string;
+};
+
 function initials(name: string): string {
   return name.trim().charAt(0).toUpperCase() || "?";
 }
 
 export default function CommunityScreen() {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
   const [requests, setRequests] = useState<RequestItem[]>([]);
+  const [challenges, setChallenges] = useState<ChallengeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -65,9 +80,10 @@ export default function CommunityScreen() {
 
     (async () => {
       try {
-        const [connectionsRes, requestsRes] = await Promise.all([
+        const [connectionsRes, requestsRes, challengesRes] = await Promise.all([
           apiFetch("/api/connections"),
           apiFetch("/api/connections/requests"),
+          apiFetch("/api/challenges"),
         ]);
         if (cancelled) return;
 
@@ -81,6 +97,12 @@ export default function CommunityScreen() {
           const data = await requestsRes.json();
           if (!cancelled && Array.isArray(data.requests)) {
             setRequests(data.requests);
+          }
+        }
+        if (challengesRes.ok) {
+          const data = await challengesRes.json();
+          if (!cancelled && Array.isArray(data.challenges)) {
+            setChallenges(data.challenges);
           }
         }
       } catch {
@@ -181,6 +203,13 @@ export default function CommunityScreen() {
       ]
     );
 
+  // Tapping the person (but not their action button) opens the public profile.
+  const openProfile = (user: { id: string; name: string }) =>
+    router.push({ pathname: "/user/[id]", params: { id: user.id } });
+
+  const openChallenge = (challenge: ChallengeItem) =>
+    router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } });
+
   const renderPersonAction = (person: Person) => {
     if (person.relationship === "connected") {
       return (
@@ -274,16 +303,23 @@ export default function CommunityScreen() {
             </Text>
             {requests.map((item) => (
               <View key={item.id} style={styles.card}>
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
-                </View>
-                <View style={styles.personInfo}>
-                  <Text style={styles.personName}>{item.user.name}</Text>
-                  {!!item.user.username && (
-                    <Text style={styles.personUsername}>@{item.user.username}</Text>
-                  )}
-                  <Text style={styles.personMeta}>Wants to connect</Text>
-                </View>
+                <TouchableOpacity
+                  style={styles.personLink}
+                  activeOpacity={0.6}
+                  onPress={() => openProfile(item.user)}
+                  accessibilityLabel={`View ${item.user.name}'s public profile`}
+                >
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
+                  </View>
+                  <View style={styles.personInfo}>
+                    <Text style={styles.personName}>{item.user.name}</Text>
+                    {!!item.user.username && (
+                      <Text style={styles.personUsername}>@{item.user.username}</Text>
+                    )}
+                    <Text style={styles.personMeta}>Wants to connect</Text>
+                  </View>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.primaryBtn}
                   onPress={() => respond(item.id, "accept")}
@@ -310,16 +346,23 @@ export default function CommunityScreen() {
             </Text>
             {connections.map((item) => (
               <View key={item.id} style={styles.card}>
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
-                </View>
-                <View style={styles.personInfo}>
-                  <Text style={styles.personName}>{item.user.name}</Text>
-                  {!!item.user.username && (
-                    <Text style={styles.personUsername}>@{item.user.username}</Text>
-                  )}
-                  <Text style={styles.personMeta}>Connected</Text>
-                </View>
+                <TouchableOpacity
+                  style={styles.personLink}
+                  activeOpacity={0.6}
+                  onPress={() => openProfile(item.user)}
+                  accessibilityLabel={`View ${item.user.name}'s public profile`}
+                >
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
+                  </View>
+                  <View style={styles.personInfo}>
+                    <Text style={styles.personName}>{item.user.name}</Text>
+                    {!!item.user.username && (
+                      <Text style={styles.personUsername}>@{item.user.username}</Text>
+                    )}
+                    <Text style={styles.personMeta}>Connected</Text>
+                  </View>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.secondaryBtn}
                   onPress={() => remove(item)}
@@ -328,6 +371,52 @@ export default function CommunityScreen() {
                   <Text style={styles.secondaryBtnText}>Remove</Text>
                 </TouchableOpacity>
               </View>
+            ))}
+          </>
+        )}
+
+        {challenges.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Browse Challenges</Text>
+            {challenges.map((challenge) => (
+              <TouchableOpacity
+                key={challenge.id}
+                style={styles.card}
+                activeOpacity={0.6}
+                onPress={() => openChallenge(challenge)}
+                accessibilityLabel={`View ${challenge.name} details`}
+              >
+                <View style={styles.avatar}>
+                  <Ionicons name="trophy-outline" size={20} color={GREEN} />
+                </View>
+                <View style={styles.personInfo}>
+                  <Text style={styles.personName}>{challenge.name}</Text>
+                  <Text style={styles.personMeta}>{targetText(challenge)}</Text>
+                  <Text style={styles.personMeta}>{durationText(challenge)}</Text>
+                  <Text style={styles.personMeta} numberOfLines={2}>
+                    {rulesText(challenge)}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.challengeStatusPill,
+                    challenge.status === "completed"
+                      ? styles.challengeStatusCompleted
+                      : challenge.status === "active"
+                      ? styles.challengeStatusActive
+                      : styles.challengeStatusUpcoming,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.challengeStatusText,
+                      challenge.status === "completed" && styles.challengeStatusTextCompleted,
+                    ]}
+                  >
+                    {statusLabel(challenge.status)}
+                  </Text>
+                </View>
+              </TouchableOpacity>
             ))}
           </>
         )}
@@ -346,24 +435,31 @@ export default function CommunityScreen() {
 
         {people.map((person) => (
           <View key={person.id} style={styles.card}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initials(person.name)}</Text>
-            </View>
-            <View style={styles.personInfo}>
-              <Text style={styles.personName}>{person.name}</Text>
-              {!!person.username && (
-                <Text style={styles.personUsername}>@{person.username}</Text>
-              )}
-              <Text style={styles.personMeta}>
-                {person.relationship === "connected"
-                  ? "Connected"
-                  : person.relationship === "request_sent"
-                  ? "Request sent"
-                  : person.relationship === "request_received"
-                  ? "Sent you a request"
-                  : "Not connected"}
-              </Text>
-            </View>
+            <TouchableOpacity
+              style={styles.personLink}
+              activeOpacity={0.6}
+              onPress={() => openProfile(person)}
+              accessibilityLabel={`View ${person.name}'s public profile`}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initials(person.name)}</Text>
+              </View>
+              <View style={styles.personInfo}>
+                <Text style={styles.personName}>{person.name}</Text>
+                {!!person.username && (
+                  <Text style={styles.personUsername}>@{person.username}</Text>
+                )}
+                <Text style={styles.personMeta}>
+                  {person.relationship === "connected"
+                    ? "Connected"
+                    : person.relationship === "request_sent"
+                    ? "Request sent"
+                    : person.relationship === "request_received"
+                    ? "Sent you a request"
+                    : "Not connected"}
+                </Text>
+              </View>
+            </TouchableOpacity>
             {renderPersonAction(person)}
           </View>
         ))}
@@ -421,6 +517,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   avatarText: { fontSize: 16, fontWeight: "700", color: GREEN },
+  personLink: { flex: 1, flexDirection: "row", alignItems: "center" },
   personInfo: { flex: 1, marginLeft: 12 },
   personName: { fontSize: 15, fontWeight: "600", color: DARK },
   personUsername: { fontSize: 13, color: GREEN, marginTop: 1 },
@@ -453,6 +550,19 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   statusPillText: { color: GREEN, fontSize: 12, fontWeight: "600" },
+  challengeStatusPill: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    marginLeft: 8,
+    alignSelf: "flex-start",
+  },
+  challengeStatusActive: { backgroundColor: LIGHT_GREEN },
+  challengeStatusUpcoming: { backgroundColor: "#FFF3E0" },
+  challengeStatusCompleted: { backgroundColor: "#ECECEC" },
+  challengeStatusText: { color: GREEN, fontSize: 11, fontWeight: "700" },
+  challengeStatusTextCompleted: { color: GRAY },
+  chevron: { fontSize: 22, color: GRAY, marginLeft: 8 },
 
   empty: {
     fontSize: 14,

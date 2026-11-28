@@ -24,6 +24,8 @@ model User {
   connectionsAsA    Connection[]            @relation("ConnectionUserA")
   connectionsAsB    Connection[]            @relation("ConnectionUserB")
   connectionRequests Connection[]           @relation("ConnectionRequester")
+  challengeParticipations ChallengeParticipant[]
+  challengePosts    ChallengePost[]
 }
 
 model Connection {
@@ -129,6 +131,8 @@ model Challenge {
   description   String    @db.Text
   targetValue   Float
   targetUnit    String    @db.VarChar(32)
+  /// Whether the target is a maximum (e.g. at most 10 km) or a minimum.
+  targetDirection String   @default("at_least")
   startDate     DateTime
   endDate       DateTime
   activityRules Json
@@ -136,9 +140,42 @@ model Challenge {
   updatedAt     DateTime  @updatedAt
 
   organizer     Organizer @relation(fields: [organizerId], references: [organizerId], onDelete: Restrict)
+  participants  ChallengeParticipant[]
+  posts         ChallengePost[]
 
   @@index([startDate, endDate])
   @@index([organizerId])
+}
+
+/// One user's membership in a challenge. Membership is private by default:
+/// only rows with isPublic are shown in the forum and on public profiles.
+model ChallengeParticipant {
+  id          String    @id @default(cuid())
+  userId      String
+  challengeId String
+  joinedAt    DateTime  @default(now())
+  isPublic    Boolean   @default(false)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+  @@index([challengeId, isPublic])
+}
+
+/// A progress update in a challenge forum. Only members of the challenge can
+/// read or write these posts; the author is a public name/username only.
+model ChallengePost {
+  id          String    @id @default(cuid())
+  challengeId String
+  authorId    String
+  content     String    @db.VarChar(1000)
+  createdAt   DateTime  @default(now())
+
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([challengeId, createdAt])
 }
 
 
