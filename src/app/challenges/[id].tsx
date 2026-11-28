@@ -23,8 +23,23 @@ type Challenge = {
   description: string;
   targetValue: number;
   targetUnit: string;
+  targetDirection?: string;
+  activityRules?: { activityIds?: string[]; instructions?: string };
+  status?: "upcoming" | "active" | "completed";
   startDate: string;
   endDate: string;
+};
+
+type LeaderboardRow = {
+  userId: string;
+  name: string;
+  username: string;
+  rank: number;
+  current: number;
+  target: number;
+  unit: string;
+  percent: number;
+  achieved: boolean;
 };
 
 type SharedGoal = {
@@ -58,6 +73,7 @@ type Forum = {
   challenge: Challenge;
   me: MyParticipation | null;
   participants: Participant[];
+  leaderboard: LeaderboardRow[];
 };
 
 const RED = "#C62828";
@@ -192,7 +208,7 @@ export default function ChallengeForumScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={["bottom"]}>
-      <ScreenHeader title="Challenge forum" subtitle={forum?.challenge.name} />
+      <ScreenHeader title="Challenge details" subtitle={forum?.challenge.name} />
       <ScrollView
         contentContainerStyle={s.content}
         showsVerticalScrollIndicator={false}
@@ -220,19 +236,67 @@ export default function ChallengeForumScreen() {
 
         {forum && !loading && (
           <>
+            <Text style={s.sectionTitle}>Challenge details</Text>
             <View style={s.card}>
               <View style={s.challengeTop}>
                 <Ionicons name="trophy-outline" size={22} color={UI.green} />
                 <Text style={s.challengeName}>{forum.challenge.name}</Text>
               </View>
               <Text style={s.body}>{forum.challenge.description}</Text>
-              <Text style={s.muted}>
-                Target: {fmt(forum.challenge.targetValue)} {forum.challenge.targetUnit}
-              </Text>
+              <View style={s.rowBetween}>
+                <Text style={s.muted}>
+                  Target: {forum.challenge.targetDirection === "at_most" ? "at most" : "at least"}{" "}
+                  {fmt(forum.challenge.targetValue)} {forum.challenge.targetUnit}
+                </Text>
+                {!!forum.challenge.status && (
+                  <View style={s.statusPill}>
+                    <Text style={s.statusText}>{forum.challenge.status}</Text>
+                  </View>
+                )}
+              </View>
               <Text style={s.muted}>
                 {day(forum.challenge.startDate)} – {day(forum.challenge.endDate)}
               </Text>
+              {!!forum.challenge.activityRules?.instructions && (
+                <Text style={s.note}>{forum.challenge.activityRules.instructions}</Text>
+              )}
             </View>
+
+            <Text style={s.sectionTitle}>Leaderboard</Text>
+            {forum.leaderboard.length === 0 ? (
+              <View style={s.card}>
+                <Text style={s.muted}>
+                  No public progress to show yet. Shared participants will appear here.
+                </Text>
+              </View>
+            ) : (
+              forum.leaderboard.map((row) => (
+                <View key={row.userId} style={[s.card, s.leaderRow]}>
+                  <View style={s.rankBox}>
+                    <Text style={s.rankText}>{row.rank}</Text>
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <View style={s.rowBetween}>
+                      <Text style={s.personName} numberOfLines={1}>
+                        {row.name}
+                      </Text>
+                      <Text style={s.progressText}>
+                        {fmt(row.current)}/{fmt(row.target)} {row.unit}
+                      </Text>
+                    </View>
+                    <View style={s.progressTrack}>
+                      <View
+                        style={[
+                          s.progressFill,
+                          { width: `${Math.min(100, Math.max(0, row.percent))}%` },
+                        ]}
+                      />
+                    </View>
+                    <Text style={s.muted}>{row.percent}% complete{row.achieved ? " · Target met" : ""}</Text>
+                  </View>
+                </View>
+              ))
+            )}
 
             <Text style={s.sectionTitle}>Your participation</Text>
             <View style={s.card}>
@@ -295,7 +359,7 @@ export default function ChallengeForumScreen() {
               </Text>
             </View>
 
-            <Text style={s.sectionTitle}>Public participants ({forum.participants.length})</Text>
+            <Text style={s.sectionTitle}>Forum · public participants ({forum.participants.length})</Text>
             {forum.participants.length === 0 ? (
               <View style={s.card}>
                 <Text style={s.muted}>
@@ -377,6 +441,32 @@ const s = StyleSheet.create({
   notice: { color: UI.greenDark, fontSize: 13, marginBottom: 10 },
   challengeTop: { flexDirection: "row", alignItems: "center", gap: 10 },
   challengeName: { flex: 1, fontSize: 19, fontWeight: "800", color: UI.ink },
+  statusPill: {
+    backgroundColor: UI.greenSoft,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusText: { color: UI.greenDark, fontSize: 11, fontWeight: "700", textTransform: "capitalize" },
+  leaderRow: { flexDirection: "row", alignItems: "center" },
+  rankBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: UI.greenSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rankText: { color: UI.greenDark, fontSize: 14, fontWeight: "800" },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#E8ECE8",
+    overflow: "hidden",
+    marginTop: 8,
+  },
+  progressFill: { height: "100%", borderRadius: 4, backgroundColor: UI.green },
+  progressText: { fontSize: 12, color: UI.muted },
   body: { fontSize: 14, color: UI.ink, lineHeight: 21, marginTop: 10 },
   muted: { fontSize: 13, color: UI.muted, lineHeight: 19, marginTop: 4 },
   note: { fontSize: 12, color: UI.muted, lineHeight: 18, marginTop: 12 },
@@ -418,13 +508,4 @@ const s = StyleSheet.create({
   pill: { backgroundColor: UI.greenSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
   pillText: { fontSize: 12, color: UI.greenDark },
   connectBtn: { marginTop: 14, alignSelf: "flex-start" },
-  statusPill: {
-    alignSelf: "flex-start",
-    marginTop: 14,
-    backgroundColor: UI.greenSoft,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  statusText: { color: UI.greenDark, fontSize: 12, fontWeight: "600" },
 });

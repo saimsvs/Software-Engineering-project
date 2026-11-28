@@ -130,6 +130,8 @@ model Challenge {
   description   String    @db.Text
   targetValue   Float
   targetUnit    String    @db.VarChar(32)
+  /// Whether the target is a maximum (e.g. at most 10 km) or a minimum.
+  targetDirection String   @default("at_least")
   startDate     DateTime
   endDate       DateTime
   activityRules Json

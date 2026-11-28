@@ -212,7 +212,21 @@ The Connect action lives in the Community tab and in every challenge's forum. Fo
 | CONN-020 | Unrelated user cannot delete | P1 | Connection A↔B; C logged in | C deletes the connection. | 404; connection unchanged. |
 | CONN-021 | Auth on all endpoints | P0 | No token | Call users/connections endpoints. | 401 on every endpoint. |
 
-### 2.8 Automation Coverage Map
+### 2.8 Joined challenges dashboard
+
+User story: *As a user, I want to see my joined challenges on my dashboard so that I can track them easily.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---:|---|---|---|---|
+| DASH-CH-001 | List joined challenges | P0 | User joined two challenges, including a private one | Open the dashboard. | Both appear under "My Challenges"; unjoined challenges do not. |
+| DASH-CH-002 | Status and progress | P0 | Logs exist inside and outside the challenge window | View each row. | Correct status and progress (activities / distinct days / summed quantity) with target met shown when achieved. |
+| DASH-CH-003 | Open a challenge | P0 | Dashboard has a challenge row | Tap the row. | One screen shows details, public-only leaderboard and forum. |
+| DASH-CH-004 | Leaderboard ordering | P1 | Public participants with different progress | Open a challenge from the dashboard. | Shared participants ranked by progress; private memberships absent. |
+| DASH-CH-005 | Auth required | P0 | No token | GET `/api/challenges/mine`. | 401. |
+
+Verified by `FORUM-005`, `FORUM-006` and `FORUM-004` in `backend/tests/forum.test.ts`.
+
+### 2.9 Automation Coverage Map
 
 Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real email).
 
@@ -224,6 +238,7 @@ Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real 
 | ORG-001, ORG-004, ORG-005 | OFF-001…008 (offline queue + sync on device) |
 | ACT-001…007 | SEC-001–004 spot-check against the deployed API |
 | CONN-001…021 | Community tab interaction (tap-through, keyboard, pull-to-refresh) |
+| FORUM-001…006, PROFILE-011 | Dashboard/challenge screen tap-through on device; forum connect + leaderboard UI |
 | SEC-002 (hash-at-rest), SEC-004 | Exploratory / usability sessions |
 
 Automated test names mirror the case IDs (`AUTH-REG-001`, `ACT-005`, …) so a failing run maps straight back to this document.

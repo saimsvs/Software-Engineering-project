@@ -131,6 +131,16 @@ Challenges now have memberships, but a membership appears on a public profile on
 - **Connect from the forum.** Tapping Connect on a participant sends a connection request. It shows Requested afterwards, or Connected if you're already connected.
 - **View their profile.** Tapping a participant's name opens their public profile, which still shows only what they chose to share.
 - **Login required.** The forum refuses requests without a token and returns "Challenge not found" for an unknown challenge.
+- **Leaderboard.** The forum ranks shared participants by progress toward the challenge target; private memberships never appear.
+
+---
+
+## My challenges dashboard
+
+- **Every joined challenge.** The dashboard's "My Challenges" section lists all challenges you joined, including private ones — only your own data is shown to you.
+- **Status and progress.** Each entry shows upcoming/active/completed and progress toward the target (activities, distinct days, or summed distance for quantity targets). Progress uses only logs inside the challenge window.
+- **Open a challenge.** Tapping a row opens its details, leaderboard and forum on one screen.
+- **Offline behaviour.** If the server is unreachable, the last list remains visible rather than being cleared.
 
 ---
 
@@ -172,5 +182,5 @@ Team CarbonTrail's Definition of Done applies to every user story completed in S
 
 ### Evidence for the public-profile and forum stories
 
-`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…004` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, and auth/not-found cases. Both suites pass, backend and frontend TypeScript checks pass, and the full suite reports 118 tests with 113 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including the new `ChallengeParticipant` table) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
+`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…006` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, the joined-challenges dashboard feed with status/progress, leaderboard ordering, and auth/not-found cases. Backend and frontend TypeScript checks pass, and the full suite reports 120 tests with 115 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including the new `ChallengeParticipant` table and `Challenge.targetDirection`) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
 

@@ -147,8 +147,101 @@ describe("FORUM public participants", () => {
     expect(duplicate.body.code).toBe("REQUEST_ALREADY_SENT");
   });
 
+  it("FORUM-005 lists every joined challenge with status and computed progress", async () => {
+    const running = fakePrisma.seed.challenge({
+      name: "Bike more",
+      targetValue: 10,
+      targetUnit: "km",
+      startDate: new Date(Date.now() - 86400000),
+      endDate: future,
+      activityRules: { activityIds: ["bus"], instructions: "Log bus rides" },
+    });
+    const ended = fakePrisma.seed.challenge({
+      name: "Past challenge",
+      targetValue: 2,
+      targetUnit: "activities",
+      startDate: new Date(Date.now() - 10 * 86400000),
+      endDate: new Date(Date.now() - 5 * 86400000),
+      activityRules: { activityIds: ["train"], instructions: "Take the train" },
+    });
+    const hidden = fakePrisma.seed.challenge({ name: "Not joined" });
+    fakePrisma.seed.challengeParticipant({ challengeId: running.id, userId: alice.id, isPublic: false });
+    fakePrisma.seed.challengeParticipant({ challengeId: ended.id, userId: alice.id, isPublic: true });
+    fakePrisma.seed.challengeParticipant({ challengeId: hidden.id, userId: bob.id, isPublic: true });
+    fakePrisma.seed.activity({
+      userId: alice.id,
+      activityId: "bus",
+      unit: "km",
+      distance: 4,
+      category: "Transport",
+      emission: 1,
+      createdAt: new Date(Date.now() - 3600000),
+    });
+    // Outside the challenge window — must not count.
+    fakePrisma.seed.activity({
+      userId: alice.id,
+      activityId: "bus",
+      unit: "km",
+      distance: 100,
+      category: "Transport",
+      emission: 1,
+      createdAt: new Date(Date.now() - 10 * 86400000),
+    });
+
+    const res = await request(app)
+      .get("/api/challenges/mine")
+      .set(auth(tokenFor(alice.id)));
+    expect(res.status).toBe(200);
+    expect(res.body.challenges).toHaveLength(2);
+    const byName = new Map(res.body.challenges.map((c: any) => [c.name, c]));
+    expect(byName.get("Bike more")).toMatchObject({
+      status: "active",
+      current: 4,
+      target: 10,
+      unit: "km",
+      percent: 40,
+      achieved: false,
+      isPublic: false,
+    });
+    expect(byName.get("Past challenge")).toMatchObject({ status: "completed", current: 0 });
+    expect(JSON.stringify(res.body)).not.toContain("Not joined");
+  });
+
+  it("FORUM-006 orders the public leaderboard by progress", async () => {
+    challenge = fakePrisma.seed.challenge({
+      name: "Cycle challenge",
+      targetValue: 5,
+      targetUnit: "km",
+      startDate: new Date(Date.now() - 7 * 86400000),
+      endDate: new Date(Date.now() + 7 * 86400000),
+      activityRules: { activityIds: ["cycle"], instructions: "Cycle" },
+    });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: alice.id, isPublic: true });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: true });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: carol.id, isPublic: false });
+    fakePrisma.seed.activity({
+      userId: alice.id, activityId: "cycle", unit: "km", distance: 2,
+      category: "Transport", emission: 1, createdAt: new Date(Date.now() - 3600000),
+    });
+    fakePrisma.seed.activity({
+      userId: bob.id, activityId: "cycle", unit: "km", distance: 7,
+      category: "Transport", emission: 1, createdAt: new Date(Date.now() - 3600000),
+    });
+    fakePrisma.seed.activity({
+      userId: carol.id, activityId: "cycle", unit: "km", distance: 99,
+      category: "Transport", emission: 1, createdAt: new Date(Date.now() - 3600000),
+    });
+
+    const res = await openForum(alice.id, challenge.id);
+    expect(res.status).toBe(200);
+    expect(res.body.leaderboard.map((r: any) => r.userId)).toEqual([bob.id, alice.id]);
+    expect(res.body.leaderboard[0]).toMatchObject({ rank: 1, current: 7 });
+    expect(JSON.stringify(res.body)).not.toContain("Carol Blue");
+  });
+
   it("FORUM-004 requires a login and a real challenge", async () => {
     expect((await request(app).get(`/api/challenges/${challenge.id}/forum`)).status).toBe(401);
+    expect((await request(app).get("/api/challenges/mine")).status).toBe(401);
     expect((await openForum(alice.id, "challenge_missing")).status).toBe(404);
 
     const join = await request(app)

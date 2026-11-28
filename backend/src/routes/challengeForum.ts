@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { connectionsFor, otherUserId, relationship, PUBLIC_USER } from "./social.js";
+import { challengeProgress, challengeStatus, type ActivityForProgress } from "../services/challengeProgress.js";
+import { activityIdsForChallenge } from "../services/challengeProgress.js";
 
 /**
  * The challenge forum is built from memberships the participants chose to
@@ -55,6 +57,8 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
       description: true,
       targetValue: true,
       targetUnit: true,
+      targetDirection: true,
+      activityRules: true,
       startDate: true,
       endDate: true,
     },
@@ -74,14 +78,32 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
   const participantIds = publicMemberships.map((m) => m.userId);
   const joinedAtById = new Map(publicMemberships.map((m) => [m.userId, m.joinedAt]));
 
-  const [users, goals] = await Promise.all([
+  // The leaderboard includes your own row only if you chose to share it.
+  const leaderUserIds = [...participantIds];
+  if (mine && (mine as Participation).isPublic) leaderUserIds.push(meId);
+
+  const rules = challenge.activityRules as { activityIds?: unknown } | null;
+  const activityIds = Array.isArray(rules?.activityIds)
+    ? rules.activityIds.filter((id): id is string => typeof id === "string")
+    : [];
+
+  const [users, leaderUsers, goals, activities] = await Promise.all([
     participantIds.length > 0
       ? prisma.user.findMany({ where: { id: { in: participantIds } }, select: PUBLIC_USER })
+      : [],
+    leaderUserIds.length > 0
+      ? prisma.user.findMany({ where: { id: { in: leaderUserIds } }, select: PUBLIC_USER })
       : [],
     participantIds.length > 0
       ? prisma.goal.findMany({
           where: { userId: { in: participantIds }, isPublic: true },
           orderBy: { createdAt: "desc" },
+        })
+      : [],
+    leaderUserIds.length > 0 && activityIds.length > 0
+      ? prisma.activityLog.findMany({
+          where: { userId: { in: leaderUserIds }, activityId: { in: activityIds } },
+          select: { userId: true, activityId: true, unit: true, distance: true, createdAt: true },
         })
       : [],
   ]);
@@ -108,11 +130,29 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
     connections.map((connection) => [otherUserId(connection, meId), connection])
   );
 
+  const activitiesByUser = new Map<string, ActivityForProgress[]>();
+  for (const activity of activities as (ActivityForProgress & { userId: string })[]) {
+    const list = activitiesByUser.get(activity.userId) ?? [];
+    list.push(activity);
+    activitiesByUser.set(activity.userId, list);
+  }
+
+  const leaderboard = leaderUsers
+    .map((user) => ({
+      userId: user.id,
+      name: user.name,
+      username: user.username,
+      ...challengeProgress(challenge, activitiesByUser.get(user.id) ?? []),
+    }))
+    .sort((a, b) => b.current - a.current || a.name.localeCompare(b.name))
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
+
   res.json({
     challenge: {
       ...challenge,
       startDate: challenge.startDate.toISOString(),
       endDate: challenge.endDate.toISOString(),
+      status: challengeStatus(challenge),
     },
     me: mine ? participationView(mine as Participation) : null,
     participants: users.map((user) => ({
@@ -123,6 +163,7 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
       goals: goalsByUser.get(user.id) ?? [],
       ...relationship(connectionsByUser.get(user.id), meId),
     })),
+    leaderboard,
   });
 });
 
