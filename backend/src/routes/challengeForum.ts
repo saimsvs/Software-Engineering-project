@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -16,6 +16,48 @@ challengeForumRouter.use(requireAuth);
 
 const visibilitySchema = z.object({ isPublic: z.boolean() }).strict();
 const joinSchema = visibilitySchema.partial();
+const postSchema = z.object({ content: z.string().trim().min(1).max(1000) }).strict();
+
+type ChallengePostRow = {
+  id: string;
+  challengeId: string;
+  authorId: string;
+  content: string;
+  createdAt: Date;
+};
+
+/**
+ * Forum access is limited to people who joined the challenge. Unknown
+ * challenges stay 404; a known challenge without membership is 403 so the
+ * client can offer a join action instead of leaking any forum content.
+ */
+async function requireParticipant(req: Request, res: Response, next: NextFunction) {
+  const challengeId = String(req.params.id);
+  const challenge = await prisma.challenge.findUnique({
+    where: { id: challengeId },
+    select: { id: true },
+  });
+  if (!challenge) return res.status(404).json({ message: "Challenge not found" });
+
+  const membership = await prisma.challengeParticipant.findFirst({
+    where: { challengeId, userId: req.userId! },
+    select: { id: true },
+  });
+  if (!membership) {
+    return res.status(403).json({ message: "Join this challenge to view its forum" });
+  }
+  next();
+}
+
+function postView(post: ChallengePostRow, author: { id: string; name: string; username: string }) {
+  return {
+    id: post.id,
+    challengeId: post.challengeId,
+    content: post.content,
+    createdAt: post.createdAt.toISOString(),
+    author: { id: author.id, name: author.name, username: author.username },
+  };
+}
 
 type Participation = {
   id: string;
@@ -45,7 +87,7 @@ function participationView(p: Participation) {
   };
 }
 
-challengeForumRouter.get("/:id/forum", async (req, res) => {
+challengeForumRouter.get("/:id/forum", requireParticipant, async (req, res) => {
   const challengeId = String(req.params.id);
   const meId = req.userId!;
 
@@ -87,7 +129,7 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
     ? rules.activityIds.filter((id): id is string => typeof id === "string")
     : [];
 
-  const [users, leaderUsers, goals, activities] = await Promise.all([
+  const [users, leaderUsers, goals, activities, posts] = await Promise.all([
     participantIds.length > 0
       ? prisma.user.findMany({ where: { id: { in: participantIds } }, select: PUBLIC_USER })
       : [],
@@ -106,7 +148,21 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
           select: { userId: true, activityId: true, unit: true, distance: true, createdAt: true },
         })
       : [],
+    prisma.challengePost.findMany({
+      where: { challengeId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, challengeId: true, authorId: true, content: true, createdAt: true },
+    }),
   ]);
+
+  const postAuthorIds = [...new Set((posts as ChallengePostRow[]).map((p) => p.authorId))];
+  const postAuthors = postAuthorIds.length
+    ? await prisma.user.findMany({ where: { id: { in: postAuthorIds } }, select: PUBLIC_USER })
+    : [];
+  const authorById = new Map(postAuthors.map((author) => [author.id, author]));
+  const visiblePosts = (posts as ChallengePostRow[])
+    .filter((post) => authorById.has(post.authorId))
+    .map((post) => postView(post, authorById.get(post.authorId)!));
 
   // A forum row shows only the participant's public goals, capped so one user
   // can't dominate the list. Private goals never reach this map.
@@ -164,7 +220,65 @@ challengeForumRouter.get("/:id/forum", async (req, res) => {
       ...relationship(connectionsByUser.get(user.id), meId),
     })),
     leaderboard,
+    posts: visiblePosts,
   });
+});
+
+// Posts are readable and writable only by challenge participants.
+challengeForumRouter.get("/:id/posts", requireParticipant, async (req, res) => {
+  const challengeId = String(req.params.id);
+  const posts = (await prisma.challengePost.findMany({
+    where: { challengeId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, challengeId: true, authorId: true, content: true, createdAt: true },
+  })) as ChallengePostRow[];
+
+  const authorIds = [...new Set(posts.map((post) => post.authorId))];
+  const authors = authorIds.length
+    ? await prisma.user.findMany({ where: { id: { in: authorIds } }, select: PUBLIC_USER })
+    : [];
+  const authorById = new Map(authors.map((author) => [author.id, author]));
+
+  res.json({
+    posts: posts
+      .filter((post) => authorById.has(post.authorId))
+      .map((post) => postView(post, authorById.get(post.authorId)!)),
+  });
+});
+
+challengeForumRouter.post("/:id/posts", requireParticipant, async (req, res) => {
+  const parsed = postSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: "Post must be between 1 and 1000 characters" });
+  }
+
+  const challengeId = String(req.params.id);
+  const author = await prisma.user.findUnique({
+    where: { id: req.userId! },
+    select: PUBLIC_USER,
+  });
+  if (!author) return res.status(401).json({ message: "Authentication required" });
+
+  const created = (await prisma.challengePost.create({
+    data: { challengeId, authorId: req.userId!, content: parsed.data.content },
+  })) as ChallengePostRow;
+
+  res.status(201).json({ post: postView(created, author) });
+});
+
+challengeForumRouter.delete("/:id/posts/:postId", requireParticipant, async (req, res) => {
+  const post = await prisma.challengePost.findFirst({
+    where: {
+      id: String(req.params.postId),
+      challengeId: String(req.params.id),
+      authorId: req.userId!,
+    },
+    select: { id: true },
+  });
+  if (!post) return res.status(404).json({ message: "Post not found" });
+
+  await prisma.challengePost.delete({ where: { id: post.id } });
+  res.json({ message: "Post deleted" });
 });
 
 challengeForumRouter.post("/:id/join", async (req, res) => {
@@ -202,7 +316,7 @@ challengeForumRouter.post("/:id/join", async (req, res) => {
   res.status(201).json({ participation: participationView(created as Participation) });
 });
 
-challengeForumRouter.patch("/:id/participation", async (req, res) => {
+challengeForumRouter.patch("/:id/participation", requireParticipant, async (req, res) => {
   const parsed = visibilitySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "Invalid participation details" });
 
@@ -218,7 +332,7 @@ challengeForumRouter.patch("/:id/participation", async (req, res) => {
   res.json({ participation: participationView(updated as Participation) });
 });
 
-challengeForumRouter.delete("/:id/join", async (req, res) => {
+challengeForumRouter.delete("/:id/join", requireParticipant, async (req, res) => {
   const { count } = await prisma.challengeParticipant.deleteMany({
     where: { challengeId: String(req.params.id), userId: req.userId! },
   });

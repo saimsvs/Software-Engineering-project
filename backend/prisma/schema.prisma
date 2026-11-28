@@ -25,6 +25,7 @@ model User {
   connectionsAsB    Connection[]            @relation("ConnectionUserB")
   connectionRequests Connection[]           @relation("ConnectionRequester")
   challengeParticipations ChallengeParticipant[]
+  challengePosts    ChallengePost[]
 }
 
 model Connection {
@@ -140,6 +141,7 @@ model Challenge {
 
   organizer     Organizer @relation(fields: [organizerId], references: [organizerId], onDelete: Restrict)
   participants  ChallengeParticipant[]
+  posts         ChallengePost[]
 
   @@index([startDate, endDate])
   @@index([organizerId])
@@ -159,6 +161,21 @@ model ChallengeParticipant {
 
   @@unique([userId, challengeId])
   @@index([challengeId, isPublic])
+}
+
+/// A progress update in a challenge forum. Only members of the challenge can
+/// read or write these posts; the author is a public name/username only.
+model ChallengePost {
+  id          String    @id @default(cuid())
+  challengeId String
+  authorId    String
+  content     String    @db.VarChar(1000)
+  createdAt   DateTime  @default(now())
+
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([challengeId, createdAt])
 }
 
 

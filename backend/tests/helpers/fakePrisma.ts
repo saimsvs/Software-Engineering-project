@@ -80,6 +80,7 @@ export function createFakePrisma() {
   let areaContributions: Row[] = [];
   let challenges: Row[] = [];
   let challengeParticipants: Row[] = [];
+  let challengePosts: Row[] = [];
 
   const nextId = (prefix: string) => `${prefix}_${++seq}`;
   // Monotonic timestamps keep "order by createdAt" deterministic in tests.
@@ -339,6 +340,33 @@ export function createFakePrisma() {
     },
   };
 
+  const challengePost = {
+    create: async ({ data }: any) => {
+      const row: Row = { id: nextId("post"), createdAt: now(), ...data };
+      challengePosts.push(row);
+      return { ...row };
+    },
+    findFirst: async ({ where, select }: any = {}) => {
+      const row = challengePosts.find((p) => matches(p, where));
+      return row ? pick(row, select) : null;
+    },
+    findMany: async ({ where, orderBy, take, select }: any = {}) => {
+      const found = sortRows(challengePosts.filter((p) => matches(p, where)), orderBy);
+      return (take ? found.slice(0, take) : found).map((row) => pick(row, select));
+    },
+    delete: async ({ where }: any) => {
+      const row = challengePosts.find((p) => matches(p, where));
+      if (!row) throw new Error("Challenge post not found");
+      challengePosts = challengePosts.filter((p) => p !== row);
+      return { ...row };
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = challengePosts.length;
+      challengePosts = challengePosts.filter((p) => !matches(p, where));
+      return { count: before - challengePosts.length };
+    },
+  };
+
   return {
     user,
     emailVerificationCode,
@@ -350,6 +378,7 @@ export function createFakePrisma() {
     areaContribution,
     challenge,
     challengeParticipant,
+    challengePost,
     // The privacy route turns sharing off in a transaction (upsert + cleanup).
     $transaction: async (operations: Promise<any>[]) => Promise.all(operations),
 
@@ -365,6 +394,7 @@ export function createFakePrisma() {
       areaContributions = [];
       challenges = [];
       challengeParticipants = [];
+      challengePosts = [];
     },
 
     seed: {
@@ -466,6 +496,11 @@ export function createFakePrisma() {
         challengeParticipants.push(row);
         return { ...row };
       },
+      challengePost(data: Row) {
+        const row: Row = { id: nextId("post"), createdAt: now(), ...data };
+        challengePosts.push(row);
+        return { ...row };
+      },
     },
 
     // Escape hatches for assertions.
@@ -478,5 +513,6 @@ export function createFakePrisma() {
     _privacySettings: () => privacySettings,
     _challenges: () => challenges,
     _challengeParticipants: () => challengeParticipants,
+    _challengePosts: () => challengePosts,
   };
 }

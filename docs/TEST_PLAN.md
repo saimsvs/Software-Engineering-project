@@ -20,6 +20,7 @@
 - API validation/error handling: invalid inputs, expired/invalid codes, duplicate email, wrong password.
 - Basic UI/navigation: auth screens, verify screen, log flow, organizer blank screen.
 - Connections: discover/search users, send request, accept/reject, list connections, remove connection, duplicate prevention.
+- Challenge forums: participant-only access, public-only participants and goals, leaderboard, and forum posts (create/read/delete).
 
 **Out of scope (for now)**
 - Performance/load testing at scale.
@@ -80,6 +81,8 @@ Notes:
 | `backend/tests/auth.test.ts` | Registration, verification, resend, login, `/me`, organizer login |
 | `backend/tests/activity.test.ts` | Activity create/list/update/delete, emission math, ownership, auth |
 | `backend/tests/connections.test.ts` | User discovery/search, requests, accept/reject, duplicate prevention, removal |
+| `backend/tests/profile.test.ts` | Public profiles, public-only goals/memberships, opt-in trends, privacy ownership |
+| `backend/tests/forum.test.ts` | Participant-only forums, public participants/goals, leaderboard, joined challenges, and posts |
 | `backend/tests/health.test.ts` | Health endpoint smoke test |
 
 ### 1.5 Entry / Exit Criteria
@@ -226,7 +229,21 @@ User story: *As a user, I want to see my joined challenges on my dashboard so th
 
 Verified by `FORUM-005`, `FORUM-006` and `FORUM-004` in `backend/tests/forum.test.ts`.
 
-### 2.9 Automation Coverage Map
+### 2.9 Challenge forum posts
+
+User story: *As a challenge participant, I want to post updates in my challenge's forum so that I can share progress and interact with other participants.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| FORUM-007 | Post an update | P0 | Two participants in the same challenge | A posts a trimmed 1–1000 character update; B opens the forum and the posts endpoint. | 201 with the post's author id/name/username, content and timestamp; B sees it in the forum and posts list. |
+| FORUM-008 | Delete own post | P0 | Alice and Bob joined; Alice owns a post | Bob deletes Alice's post, then Alice deletes it. | Bob gets 404 and the post remains; Alice gets 200 and the post disappears from the forum. |
+| FORUM-009 | Invalid posts rejected | P1 | Participant joined | Post empty, whitespace-only, oversized, missing content, or without a token. | 400/401, no row is stored. |
+| FORUM-POST-UI-001 | Non-participant cannot see the forum | P0 | User has not joined a challenge | Open the challenge from Community. | Public details are shown; join prompt replaces leaderboard, participants, posts and composer; server returns 403 for direct forum/post requests. |
+| FORUM-POST-UI-002 | Participant posts and deletes | P0 | User joined a challenge | Open the challenge, write an update, post, then delete it. | Composer posts successfully and clears; post shows author name and time; Delete appears only on your own post and removes it after confirmation. |
+
+The API cases (`FORUM-007…009`) are automated in `backend/tests/forum.test.ts`; non-participant access is also covered by `FORUM-004`. The UI cases need an emulator/device tap-through.
+
+### 2.10 Automation Coverage Map
 
 Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real email).
 
@@ -238,7 +255,7 @@ Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real 
 | ORG-001, ORG-004, ORG-005 | OFF-001…008 (offline queue + sync on device) |
 | ACT-001…007 | SEC-001–004 spot-check against the deployed API |
 | CONN-001…021 | Community tab interaction (tap-through, keyboard, pull-to-refresh) |
-| FORUM-001…006, PROFILE-011 | Dashboard/challenge screen tap-through on device; forum connect + leaderboard UI |
+| FORUM-001…009, PROFILE-001…011 | Dashboard/challenge screen tap-through; forum connect, leaderboard and post composer/delete UI |
 | SEC-002 (hash-at-rest), SEC-004 | Exploratory / usability sessions |
 
 Automated test names mirror the case IDs (`AUTH-REG-001`, `ACT-005`, …) so a failing run maps straight back to this document.

@@ -12,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -69,11 +70,20 @@ type MyParticipation = {
   isPublic: boolean;
 };
 
+type ForumPost = {
+  id: string;
+  challengeId: string;
+  content: string;
+  createdAt: string;
+  author: { id: string; name: string; username: string };
+};
+
 type Forum = {
   challenge: Challenge;
   me: MyParticipation | null;
   participants: Participant[];
   leaderboard: LeaderboardRow[];
+  posts: ForumPost[];
 };
 
 const RED = "#C62828";
@@ -90,12 +100,26 @@ function day(value: string): string {
   return value.slice(0, 10);
 }
 
+function postTime(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export default function ChallengeForumScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const challengeId = String(id ?? "");
 
+  const [details, setDetails] = useState<Challenge | null>(null);
   const [forum, setForum] = useState<Forum | null>(null);
+  const [notJoined, setNotJoined] = useState(false);
+  const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -104,16 +128,32 @@ export default function ChallengeForumScreen() {
 
   const load = useCallback(async () => {
     if (!challengeId) return;
+    const encoded = encodeURIComponent(challengeId);
     try {
-      const res = await apiFetch(`/api/challenges/${encodeURIComponent(challengeId)}/forum`);
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+      // Challenge details are public; the forum itself is not.
+      const detailsRes = await apiFetch(`/api/challenges/${encoded}`);
+      if (detailsRes.ok) {
+        const data = await detailsRes.json();
+        setDetails(data.challenge ?? null);
+      }
+
+      const forumRes = await apiFetch(`/api/challenges/${encoded}/forum`);
+      if (forumRes.status === 403) {
+        setNotJoined(true);
+        setForum(null);
+        setError("");
+        return;
+      }
+      if (!forumRes.ok) {
+        const data = await forumRes.json().catch(() => ({}));
         setError(data.message ?? "Couldn't load this forum.");
         setForum(null);
         return;
       }
-      const data = await res.json();
+      const data = await forumRes.json();
       setForum(data);
+      setNotJoined(false);
+      setDetails(data.challenge ?? null);
       setError("");
     } catch {
       setError("Can't reach the server. Check your connection and try again.");
@@ -141,12 +181,14 @@ export default function ChallengeForumScreen() {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError(data.message ?? failMessage);
-        return;
+        return false;
       }
       if (successMessage) setNotice(successMessage);
       await load();
+      return true;
     } catch {
       setError("Can't reach the server. Check your connection and try again.");
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -199,16 +241,55 @@ export default function ChallengeForumScreen() {
       `Connection request sent to ${person.name}.`
     );
 
+  const publishPost = async () => {
+    const content = draft.trim();
+    if (!content) {
+      setError("Write an update before posting.");
+      return;
+    }
+    const ok = await run(
+      "post",
+      () =>
+        apiFetch(`/api/challenges/${challengeId}/posts`, {
+          method: "POST",
+          body: JSON.stringify({ content }),
+        }),
+      "Couldn't post your update.",
+      "Update posted."
+    );
+    if (ok) setDraft("");
+  };
+
+  const doDeletePost = (postId: string) =>
+    run(
+      postId,
+      () => apiFetch(`/api/challenges/${challengeId}/posts/${postId}`, { method: "DELETE" }),
+      "Couldn't delete your post.",
+      "Post deleted."
+    );
+
+  const deletePost = (postId: string) => {
+    if (Platform.OS === "web") {
+      if (globalThis.confirm?.("Delete this post?")) doDeletePost(postId);
+      return;
+    }
+    Alert.alert("Delete post?", "This can't be undone.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => doDeletePost(postId) },
+    ]);
+  };
+
   const relationshipLabel: Record<Relationship, string> = {
     none: "",
     connected: "Connected",
     request_sent: "Requested",
     request_received: "Wants to connect",
   };
+  const shownChallenge = details ?? forum?.challenge ?? null;
 
   return (
     <SafeAreaView style={s.safe} edges={["bottom"]}>
-      <ScreenHeader title="Challenge details" subtitle={forum?.challenge.name} />
+      <ScreenHeader title="Challenge details" subtitle={shownChallenge?.name} />
       <ScrollView
         contentContainerStyle={s.content}
         showsVerticalScrollIndicator={false}
@@ -234,34 +315,61 @@ export default function ChallengeForumScreen() {
 
         {!!notice && !error && <Text style={s.notice}>{notice}</Text>}
 
-        {forum && !loading && (
+        {shownChallenge && !loading && (
           <>
             <Text style={s.sectionTitle}>Challenge details</Text>
             <View style={s.card}>
               <View style={s.challengeTop}>
                 <Ionicons name="trophy-outline" size={22} color={UI.green} />
-                <Text style={s.challengeName}>{forum.challenge.name}</Text>
+                <Text style={s.challengeName}>{shownChallenge.name}</Text>
               </View>
-              <Text style={s.body}>{forum.challenge.description}</Text>
+              <Text style={s.body}>{shownChallenge.description}</Text>
               <View style={s.rowBetween}>
                 <Text style={s.muted}>
-                  Target: {forum.challenge.targetDirection === "at_most" ? "at most" : "at least"}{" "}
-                  {fmt(forum.challenge.targetValue)} {forum.challenge.targetUnit}
+                  Target: {shownChallenge.targetDirection === "at_most" ? "at most" : "at least"}{" "}
+                  {fmt(shownChallenge.targetValue)} {shownChallenge.targetUnit}
                 </Text>
-                {!!forum.challenge.status && (
+                {!!shownChallenge.status && (
                   <View style={s.statusPill}>
-                    <Text style={s.statusText}>{forum.challenge.status}</Text>
+                    <Text style={s.statusText}>{shownChallenge.status}</Text>
                   </View>
                 )}
               </View>
               <Text style={s.muted}>
-                {day(forum.challenge.startDate)} – {day(forum.challenge.endDate)}
+                {day(shownChallenge.startDate)} – {day(shownChallenge.endDate)}
               </Text>
-              {!!forum.challenge.activityRules?.instructions && (
-                <Text style={s.note}>{forum.challenge.activityRules.instructions}</Text>
+              {!!shownChallenge.activityRules?.instructions && (
+                <Text style={s.note}>{shownChallenge.activityRules.instructions}</Text>
               )}
             </View>
+          </>
+        )}
 
+        {notJoined && !loading && (
+          <View style={s.card}>
+            <Text style={s.body}>Only participants can see this forum and its posts.</Text>
+            <Text style={s.muted}>Join to share progress with the other participants.</Text>
+            <View style={s.btnRow}>
+              <TouchableOpacity
+                style={s.btn}
+                disabled={busyId === "join"}
+                onPress={() => join(false)}
+              >
+                <Text style={s.btnText}>Join privately</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.btn, s.btnFilled]}
+                disabled={busyId === "join"}
+                onPress={() => join(true)}
+              >
+                <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {forum && !loading && (
+          <>
             <Text style={s.sectionTitle}>Leaderboard</Text>
             {forum.leaderboard.length === 0 ? (
               <View style={s.card}>
@@ -418,6 +526,58 @@ export default function ChallengeForumScreen() {
                 </View>
               ))
             )}
+
+            <Text style={s.sectionTitle}>Forum posts</Text>
+            <View style={s.card}>
+              <Text style={s.body}>Share a progress update with the group.</Text>
+              <TextInput
+                style={s.postInput}
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="What did you do for this challenge?"
+                placeholderTextColor={UI.muted}
+                multiline
+                maxLength={1000}
+                accessibilityLabel="Write a forum post"
+              />
+              <TouchableOpacity
+                style={[s.btn, s.btnFilled, s.postBtn]}
+                disabled={busyId === "post" || !draft.trim()}
+                onPress={publishPost}
+              >
+                <Text style={[s.btnText, s.btnFilledText]}>
+                  {busyId === "post" ? "Posting..." : "Post update"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {forum.posts.length === 0 ? (
+              <View style={s.card}>
+                <Text style={s.muted}>No posts yet. Be the first to share an update.</Text>
+              </View>
+            ) : (
+              forum.posts.map((post) => (
+                <View key={post.id} style={s.card}>
+                  <View style={s.rowBetween}>
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                      <Text style={s.personName}>{post.author.name}</Text>
+                      {!!post.author.username && <Text style={s.muted}>@{post.author.username}</Text>}
+                    </View>
+                    <Text style={s.postTime}>{postTime(post.createdAt)}</Text>
+                  </View>
+                  <Text style={s.postBody}>{post.content}</Text>
+                  {post.author.id === forum.me?.userId && (
+                    <TouchableOpacity
+                      style={s.linkBtn}
+                      disabled={busyId === post.id}
+                      onPress={() => deletePost(post.id)}
+                    >
+                      <Text style={s.linkText}>{busyId === post.id ? "Deleting..." : "Delete"}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))
+            )}
           </>
         )}
       </ScrollView>
@@ -508,4 +668,19 @@ const s = StyleSheet.create({
   pill: { backgroundColor: UI.greenSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
   pillText: { fontSize: 12, color: UI.greenDark },
   connectBtn: { marginTop: 14, alignSelf: "flex-start" },
+  postInput: {
+    borderWidth: 1,
+    borderColor: UI.hairline,
+    borderRadius: 12,
+    backgroundColor: "#FFF",
+    padding: 12,
+    marginTop: 12,
+    minHeight: 80,
+    fontSize: 14,
+    color: UI.ink,
+    textAlignVertical: "top",
+  },
+  postBtn: { alignSelf: "flex-start", marginTop: 12 },
+  postTime: { fontSize: 12, color: UI.muted, alignSelf: "flex-start" },
+  postBody: { fontSize: 14, color: UI.ink, lineHeight: 21, marginTop: 12 },
 });

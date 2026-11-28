@@ -96,6 +96,8 @@ describe("FORUM public participants", () => {
     expect(joined.status).toBe(201);
     expect(joined.body.participation.isPublic).toBe(false);
 
+    // Bob joined privately too, so he can read the forum without appearing in it.
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: false });
     const hidden = await openForum(bob.id, challenge.id);
     expect(hidden.body.participants).toHaveLength(0);
 
@@ -108,7 +110,7 @@ describe("FORUM public participants", () => {
 
     const shown = await openForum(bob.id, challenge.id);
     expect(shown.body.participants.map((p: any) => p.id)).toEqual([alice.id]);
-    expect(shown.body.me).toBeNull();
+    expect(shown.body.me).toMatchObject({ userId: bob.id, isPublic: false });
 
     const invalid = await request(app)
       .patch(`/api/challenges/${challenge.id}/participation`)
@@ -125,6 +127,7 @@ describe("FORUM public participants", () => {
 
   it("FORUM-003 sends a connection request to a participant from the forum", async () => {
     fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: true });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: alice.id, isPublic: false });
 
     const requestRes = await request(app)
       .post("/api/connections")
@@ -239,15 +242,84 @@ describe("FORUM public participants", () => {
     expect(JSON.stringify(res.body)).not.toContain("Carol Blue");
   });
 
-  it("FORUM-004 requires a login and a real challenge", async () => {
+  it("FORUM-004 requires a login, a real challenge and membership", async () => {
     expect((await request(app).get(`/api/challenges/${challenge.id}/forum`)).status).toBe(401);
     expect((await request(app).get("/api/challenges/mine")).status).toBe(401);
     expect((await openForum(alice.id, "challenge_missing")).status).toBe(404);
+
+    // A logged-in non-participant cannot see the forum or its posts.
+    expect((await openForum(alice.id, challenge.id)).status).toBe(403);
+    expect((await request(app).get(`/api/challenges/${challenge.id}/posts`).set(auth(tokenFor(alice.id)))).status).toBe(403);
+    expect((await request(app).post(`/api/challenges/${challenge.id}/posts`).set(auth(tokenFor(alice.id))).send({ content: "hi" })).status).toBe(403);
 
     const join = await request(app)
       .post("/api/challenges/challenge_missing/join")
       .set(auth(tokenFor(alice.id)))
       .send({});
     expect(join.status).toBe(404);
+  });
+
+  it("FORUM-007 shows new posts with author and time to participants", async () => {
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: alice.id, isPublic: false });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: false });
+
+    const created = await request(app)
+      .post(`/api/challenges/${challenge.id}/posts`)
+      .set(auth(tokenFor(alice.id)))
+      .send({ content: "  8 km by bus today  " });
+    expect(created.status).toBe(201);
+    expect(created.body.post).toMatchObject({
+      content: "8 km by bus today",
+      author: { id: alice.id, name: "Alice Green", username: "alice" },
+    });
+    expect(created.body.post.createdAt).toBeTruthy();
+
+    const asBob = await openForum(bob.id, challenge.id);
+    expect(asBob.status).toBe(200);
+    expect(asBob.body.posts).toHaveLength(1);
+    expect(asBob.body.posts[0]).toMatchObject({
+      content: "8 km by bus today",
+      author: { id: alice.id, name: "Alice Green" },
+    });
+
+    const postsOnly = await request(app)
+      .get(`/api/challenges/${challenge.id}/posts`)
+      .set(auth(tokenFor(bob.id)));
+    expect(postsOnly.status).toBe(200);
+    expect(postsOnly.body.posts.map((p: any) => p.id)).toEqual([created.body.post.id]);
+  });
+
+  it("FORUM-008 lets the author delete their post, and nobody else", async () => {
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: alice.id, isPublic: false });
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: bob.id, isPublic: false });
+    const created = await request(app)
+      .post(`/api/challenges/${challenge.id}/posts`)
+      .set(auth(tokenFor(alice.id)))
+      .send({ content: "Progress update" });
+
+    const otherDelete = await request(app)
+      .delete(`/api/challenges/${challenge.id}/posts/${created.body.post.id}`)
+      .set(auth(tokenFor(bob.id)));
+    expect(otherDelete.status).toBe(404);
+    expect(fakePrisma._challengePosts()).toHaveLength(1);
+
+    const ownDelete = await request(app)
+      .delete(`/api/challenges/${challenge.id}/posts/${created.body.post.id}`)
+      .set(auth(tokenFor(alice.id)));
+    expect(ownDelete.status).toBe(200);
+    expect(fakePrisma._challengePosts()).toHaveLength(0);
+    expect((await request(app).get(`/api/challenges/${challenge.id}/posts`).set(auth(tokenFor(alice.id)))).body.posts).toEqual([]);
+  });
+
+  it("FORUM-009 rejects empty, oversized and unauthenticated posts", async () => {
+    fakePrisma.seed.challengeParticipant({ challengeId: challenge.id, userId: alice.id, isPublic: false });
+    const post = (body: unknown) =>
+      request(app).post(`/api/challenges/${challenge.id}/posts`).set(auth(tokenFor(alice.id))).send(body);
+
+    expect((await post({ content: "   " })).status).toBe(400);
+    expect((await post({ content: "x".repeat(1001) })).status).toBe(400);
+    expect((await post({})).status).toBe(400);
+    expect((await request(app).post(`/api/challenges/${challenge.id}/posts`).send({ content: "hi" })).status).toBe(401);
+    expect(fakePrisma._challengePosts()).toHaveLength(0);
   });
 });

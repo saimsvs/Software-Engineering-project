@@ -124,13 +124,18 @@ Challenges now have memberships, but a membership appears on a public profile on
 
 ## Challenge forum
 
-- **Open a forum.** Challenges listed in Community open a forum with the challenge details and its public participants.
-- **Join.** Joining is private by default; a participant can then share or hide their membership at any time. Leaving removes it everywhere.
-- **Public participants only.** Someone who keeps their membership private does not appear in the forum, and neither do you when yours is private.
+- **Challenge details are public.** Challenges listed in Community or My Challenges open a screen with the challenge name, description, target and dates even before you join.
+- **Forum is participants-only.** Someone who hasn't joined sees a join prompt instead of the leaderboard, participants, posts or post composer. The server also refuses forum reads with 403 for a known challenge without membership.
+- **Join.** Joining is private by default; after joining the forum opens, and the participant can then share or hide their membership at any time. Leaving removes the membership and access to the forum.
+- **Public participants only.** Someone who keeps their membership private does not appear in the forum, and neither do you when yours is private. Posts remain visible to all participants; the author is shown only as a public name and username.
 - **Public goals only.** A participant's forum row shows only goals they marked public. Private goals are never sent to the forum.
+- **Write a post.** A participant can write an update; it appears in the forum with their name and the post time. The composer clears only after the server accepts the post.
+- **View posts.** Existing posts are listed newest first with the author's name, time and message. Participants who joined privately can still read and write posts.
+- **Delete your own post.** A Delete action appears only on your own posts; another participant's delete attempt is refused and the post remains.
+- **Post validation.** Empty, whitespace-only, oversized or unauthenticated posts are rejected and nothing is stored.
 - **Connect from the forum.** Tapping Connect on a participant sends a connection request. It shows Requested afterwards, or Connected if you're already connected.
 - **View their profile.** Tapping a participant's name opens their public profile, which still shows only what they chose to share.
-- **Login required.** The forum refuses requests without a token and returns "Challenge not found" for an unknown challenge.
+- **Login and real challenge required.** The forum refuses requests without a token, returns "Challenge not found" for an unknown challenge, and returns 403 for a non-participant.
 - **Leaderboard.** The forum ranks shared participants by progress toward the challenge target; private memberships never appear.
 
 ---
@@ -139,7 +144,7 @@ Challenges now have memberships, but a membership appears on a public profile on
 
 - **Every joined challenge.** The dashboard's "My Challenges" section lists all challenges you joined, including private ones — only your own data is shown to you.
 - **Status and progress.** Each entry shows upcoming/active/completed and progress toward the target (activities, distinct days, or summed distance for quantity targets). Progress uses only logs inside the challenge window.
-- **Open a challenge.** Tapping a row opens its details, leaderboard and forum on one screen.
+- **Open a challenge.** Tapping a row opens its details, leaderboard, public participants and forum posts on one screen.
 - **Offline behaviour.** If the server is unreachable, the last list remains visible rather than being cleared.
 
 ---
@@ -155,7 +160,7 @@ Challenges now have memberships, but a membership appears on a public profile on
 
 ## Not yet verified on a device
 
-Real email delivery, the organizer screen and logout, all offline behaviour, and the Community and public-profile screens. The test suite runs locally with `npm test`; wiring it into CI is a later step.
+Real email delivery, the organizer screen and logout, all offline behaviour, and the Community, public-profile, challenge-details, dashboard and forum/post screens. The test suite runs locally with `npm test`; wiring it into CI is a later step.
 
 ---
 
@@ -182,5 +187,5 @@ Team CarbonTrail's Definition of Done applies to every user story completed in S
 
 ### Evidence for the public-profile and forum stories
 
-`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…006` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, the joined-challenges dashboard feed with status/progress, leaderboard ordering, and auth/not-found cases. Backend and frontend TypeScript checks pass, and the full suite reports 120 tests with 115 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including the new `ChallengeParticipant` table and `Challenge.targetDirection`) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
+`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…006` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, the joined-challenges dashboard feed with status/progress, leaderboard ordering, and auth/not-found cases. `FORUM-007…009` cover participant-only posts with author name and timestamp, reading existing posts, delete-own-post enforcement, and empty/oversized/unauthenticated input rejection; `FORUM-004` also checks that non-participants cannot read or write posts. Backend and frontend TypeScript checks pass, and the full suite reports 123 tests with 118 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including `ChallengeParticipant`, `Challenge.targetDirection` and `ChallengePost`) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
 
