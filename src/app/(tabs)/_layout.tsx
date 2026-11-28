@@ -64,6 +64,9 @@ export default function TabLayout() {
         <TabTrigger name="community" href="/community" asChild>
           <TabButton icon="people-outline" iconActive="people" label="Community" />
         </TabTrigger>
+        <TabTrigger name="challenges" href="/challenges" asChild>
+          <TabButton icon="trophy-outline" iconActive="trophy" label="Challenges" />
+        </TabTrigger>
         <TabTrigger name="map" href="/map" asChild>
           <TabButton icon="map-outline" iconActive="map" label="Map" />
         </TabTrigger>

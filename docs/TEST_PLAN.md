@@ -20,6 +20,9 @@
 - API validation/error handling: invalid inputs, expired/invalid codes, duplicate email, wrong password.
 - Basic UI/navigation: auth screens, verify screen, log flow, organizer blank screen.
 - Connections: discover/search users, send request, accept/reject, list connections, remove connection, duplicate prevention.
+- Browsing challenges: public challenge list with name, target, duration, rules and computed status; open details.
+- Joining challenges: active/upcoming only, one membership per regular user, recorded participation, and forum access.
+- Challenge forums: participant-only access, public-only participants and goals, leaderboard, and forum posts (create/read/delete).
 
 **Out of scope (for now)**
 - Performance/load testing at scale.
@@ -80,6 +83,9 @@ Notes:
 | `backend/tests/auth.test.ts` | Registration, verification, resend, login, `/me`, organizer login |
 | `backend/tests/activity.test.ts` | Activity create/list/update/delete, emission math, ownership, auth |
 | `backend/tests/connections.test.ts` | User discovery/search, requests, accept/reject, duplicate prevention, removal |
+| `backend/tests/profile.test.ts` | Public profiles, public-only goals/memberships, opt-in trends, privacy ownership |
+| `backend/tests/challenges.test.ts` | Challenge creation/editing, public browse list with target/duration/rules/status |
+| `backend/tests/forum.test.ts` | Joining challenges (status, single membership, regular-user role), participant-only forums, public participants/goals, leaderboard, joined challenges, and posts |
 | `backend/tests/health.test.ts` | Health endpoint smoke test |
 
 ### 1.5 Entry / Exit Criteria
@@ -186,7 +192,7 @@ Notes:
 
 User story: *As a user, I want to connect with other users so that I can interact with people interested in sustainability.*
 
-Sending a request from a challenge forum is **not implemented yet** (no challenge/forum feature exists); the Connect action lives in the Community tab for now.
+The Connect action lives in the Community tab and in every challenge's forum. Forum participants are public-only, so private memberships and private goals cannot be used to find someone.
 
 | ID | Title | Priority | Preconditions | Steps | Expected Result |
 |---|---|---:|---|---|---|
@@ -212,7 +218,65 @@ Sending a request from a challenge forum is **not implemented yet** (no challeng
 | CONN-020 | Unrelated user cannot delete | P1 | Connection A↔B; C logged in | C deletes the connection. | 404; connection unchanged. |
 | CONN-021 | Auth on all endpoints | P0 | No token | Call users/connections endpoints. | 401 on every endpoint. |
 
-### 2.8 Automation Coverage Map
+### 2.8 Browsing available challenges
+
+User story: *As a user, I want to browse available challenges so that I can find challenges I want to participate in.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| BROWSE-001 | Browse payload is complete | P0 | Challenges exist with different dates | GET `/api/challenges` without an organizer token. | 200 with each challenge's name, target value/unit/direction, start/end dates, activity rules and status (`upcoming`, `active`, `completed`). |
+| BROWSE-UI-001 | See the challenge list | P0 | At least one challenge exists | Open the Challenges tab (or Browse Challenges in Community). | Every challenge appears with its name, target, duration and rules summary; no auth is needed for the list endpoint. |
+| BROWSE-UI-002 | Open challenge details | P0 | Challenge list is visible | Tap a challenge card. | Details screen shows the name, description, target, duration, instructions and the activities that count. |
+| BROWSE-UI-003 | Completed is distinguishable | P0 | One completed and one active/upcoming challenge exist | Open the Challenges tab. | Active/upcoming cards are in "Available challenges"; the completed card is in its own section with a grey Completed pill and muted styling. |
+
+`BROWSE-001` is automated in `backend/tests/challenges.test.ts`; the UI cases need an emulator/device tap-through.
+
+### 2.9 Joining a challenge
+
+User story: *As a user, I want to join a challenge so that my progress can be tracked.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| JOIN-001 | Join an active challenge | P0 | Logged-in regular user; active challenge exists | POST `/api/challenges/:id/join` with `{}`, then open the forum. | 201 with a private participation containing challenge/user/join time; exactly one `ChallengeParticipant` row; forum returns 200 with your membership. |
+| JOIN-002 | Join an upcoming challenge | P0 | Upcoming challenge exists | POST the join endpoint. | 201 and one recorded membership; the challenge appears under My Challenges. |
+| JOIN-003 | Completed challenge rejected | P0 | Completed challenge exists | POST the join endpoint. | 409 "Challenge has already ended"; no membership is created and the forum stays 403. |
+| JOIN-004 | Duplicate join rejected | P0 | User already joined | POST the join endpoint again. | 409 `ALREADY_JOINED`; still exactly one membership and its visibility is unchanged. |
+| JOIN-005 | Regular user accounts only | P0 | Organizer token and roleless token available | POST the join endpoint with each token. | 403 for both; no membership is created. |
+| JOIN-006 | Auth and real challenge required | P1 | No token; unknown challenge id | POST without a token, then with a valid token and unknown id. | 401 and 404 respectively; no membership is created. |
+| JOIN-UI-001 | Join from challenge details | P0 | Logged in; active/upcoming challenge not joined | Open the challenge and tap Join privately or Join & share. | Join succeeds, the prompt is replaced by the leaderboard/participants/posts, and the chosen visibility is shown. |
+| JOIN-UI-002 | Completed challenge has no join action | P0 | Completed challenge not joined | Open its details. | An ended message is shown; no join buttons appear and joining is not possible. |
+
+`JOIN-001…006` are automated in `backend/tests/forum.test.ts`; the UI cases need an emulator/device tap-through.
+
+### 2.10 Joined challenges dashboard
+
+User story: *As a user, I want to see my joined challenges on my dashboard so that I can track them easily.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---:|---|---|---|---|
+| DASH-CH-001 | List joined challenges | P0 | User joined two challenges, including a private one | Open the dashboard. | Both appear under "My Challenges"; unjoined challenges do not. |
+| DASH-CH-002 | Status and progress | P0 | Logs exist inside and outside the challenge window | View each row. | Correct status and progress (activities / distinct days / summed quantity) with target met shown when achieved. |
+| DASH-CH-003 | Open a challenge | P0 | Dashboard has a challenge row | Tap the row. | One screen shows details, public-only leaderboard and forum. |
+| DASH-CH-004 | Leaderboard ordering | P1 | Public participants with different progress | Open a challenge from the dashboard. | Shared participants ranked by progress; private memberships absent. |
+| DASH-CH-005 | Auth required | P0 | No token | GET `/api/challenges/mine`. | 401. |
+
+Verified by `FORUM-005`, `FORUM-006` and `FORUM-004` in `backend/tests/forum.test.ts`.
+
+### 2.11 Challenge forum posts
+
+User story: *As a challenge participant, I want to post updates in my challenge's forum so that I can share progress and interact with other participants.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| FORUM-007 | Post an update | P0 | Two participants in the same challenge | A posts a trimmed 1–1000 character update; B opens the forum and the posts endpoint. | 201 with the post's author id/name/username, content and timestamp; B sees it in the forum and posts list. |
+| FORUM-008 | Delete own post | P0 | Alice and Bob joined; Alice owns a post | Bob deletes Alice's post, then Alice deletes it. | Bob gets 404 and the post remains; Alice gets 200 and the post disappears from the forum. |
+| FORUM-009 | Invalid posts rejected | P1 | Participant joined | Post empty, whitespace-only, oversized, missing content, or without a token. | 400/401, no row is stored. |
+| FORUM-POST-UI-001 | Non-participant cannot see the forum | P0 | User has not joined a challenge | Open the challenge from Community. | Public details are shown; join prompt replaces leaderboard, participants, posts and composer; server returns 403 for direct forum/post requests. |
+| FORUM-POST-UI-002 | Participant posts and deletes | P0 | User joined a challenge | Open the challenge, write an update, post, then delete it. | Composer posts successfully and clears; post shows author name and time; Delete appears only on your own post and removes it after confirmation. |
+
+The API cases (`FORUM-007…009`) are automated in `backend/tests/forum.test.ts`; non-participant access is also covered by `FORUM-004`. The UI cases need an emulator/device tap-through.
+
+### 2.12 Automation Coverage Map
 
 Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real email).
 
@@ -224,6 +288,9 @@ Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real 
 | ORG-001, ORG-004, ORG-005 | OFF-001…008 (offline queue + sync on device) |
 | ACT-001…007 | SEC-001–004 spot-check against the deployed API |
 | CONN-001…021 | Community tab interaction (tap-through, keyboard, pull-to-refresh) |
+| BROWSE-001 | BROWSE-UI-001…003 (Challenges tab cards, status grouping, details tap-through) |
+| JOIN-001…006 | JOIN-UI-001…002 (join buttons, forum unlock, completed-challenge message) |
+| FORUM-001…009, PROFILE-001…011 | Dashboard/challenge screen tap-through; forum connect, leaderboard and post composer/delete UI |
 | SEC-002 (hash-at-rest), SEC-004 | Exploratory / usability sessions |
 
 Automated test names mirror the case IDs (`AUTH-REG-001`, `ACT-005`, …) so a failing run maps straight back to this document.

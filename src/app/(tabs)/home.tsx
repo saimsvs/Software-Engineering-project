@@ -61,6 +61,17 @@ type Bar = {
   today: boolean;
 };
 
+type JoinedChallenge = {
+  id: string;
+  name: string;
+  status: "upcoming" | "active" | "completed";
+  current: number;
+  target: number;
+  unit: string;
+  percent: number;
+  achieved: boolean;
+};
+
 function sameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&
@@ -151,6 +162,7 @@ function pendingToEntry(op: PendingOperation): LogEntry | null {
 export default function HomeScreen() {
   const router = useRouter();
   const [recent, setRecent] = useState<RecentItem[]>([]);
+  const [joinedChallenges, setJoinedChallenges] = useState<JoinedChallenge[]>([]);
   const [todayKg, setTodayKg] = useState(0);
   const [yesterdayKg, setYesterdayKg] = useState(0);
   const [week, setWeek] = useState<Bar[]>(() => buildWeek([]));
@@ -212,6 +224,20 @@ export default function HomeScreen() {
     setTodayKg(sumDay(allEntries, now));
     setYesterdayKg(sumDay(allEntries, yesterday));
     setWeek(buildWeek(allEntries));
+
+    // Joined challenges are independent from the offline activity cache: if
+    // the API is unreachable we keep the last list rather than clearing it.
+    try {
+      const challengeRes = await apiFetch("/api/challenges/mine");
+      if (challengeRes.ok) {
+        const data = await challengeRes.json();
+        if (Array.isArray(data.challenges)) {
+          setJoinedChallenges(data.challenges as JoinedChallenge[]);
+        }
+      }
+    } catch {
+      // Offline — the cached list stays visible.
+    }
   }, []);
 
   // Reload whenever the screen is shown (e.g. back from saving an activity).
@@ -374,6 +400,68 @@ const onEdit=(item: RecentItem)=>{
           </View>
         </View>
 
+        <View style={styles.sectionRow}>
+          <Text style={styles.sectionTitle}>My Challenges</Text>
+          {joinedChallenges.length > 0 && (
+            <TouchableOpacity onPress={() => router.push("/community")}>
+              <Text style={styles.link}>Find More</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {joinedChallenges.length === 0 ? (
+          <View style={styles.challengeCard}>
+            <Ionicons name="trophy-outline" size={20} color={GREEN} />
+            <Text style={styles.challengeEmpty}>
+              You haven't joined a challenge yet. Find one in Community.
+            </Text>
+          </View>
+        ) : (
+          joinedChallenges.map((challenge) => (
+            <TouchableOpacity
+              key={challenge.id}
+              style={styles.challengeCard}
+              activeOpacity={0.7}
+              onPress={() =>
+                router.push({
+                  pathname: "/challenges/[id]",
+                  params: { id: challenge.id },
+                })
+              }
+              accessibilityLabel={`Open ${challenge.name} details, leaderboard and forum`}
+            >
+              <View style={styles.challengeHeader}>
+                <Text style={styles.challengeName} numberOfLines={1}>
+                  {challenge.name}
+                </Text>
+                <View style={styles.statusPill}>
+                  <Text style={styles.statusText}>{challenge.status}</Text>
+                </View>
+              </View>
+              <View style={styles.progressRow}>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${Math.min(100, Math.max(0, challenge.percent))}%` },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.progressText}>
+                  {challenge.current}/{challenge.target} {challenge.unit}
+                </Text>
+              </View>
+              <View style={styles.challengeFooter}>
+                <Text style={styles.progressText}>
+                  {challenge.percent}% complete
+                  {challenge.achieved ? " · Target met" : ""}
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={GRAY} />
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
+
         <Text style={styles.sectionTitle}>Recent Activities</Text>
 
         {recent.length === 0 && (
@@ -507,6 +595,45 @@ const styles = StyleSheet.create({
   bar: { width: 16, borderRadius: 4, backgroundColor: "rgba(46,125,50,0.35)" },
   barToday: { backgroundColor: GREEN },
   barDay: { fontSize: 10, color: GRAY, marginTop: 6 },
+
+  challengeCard: {
+    backgroundColor: UI.card,
+    borderRadius: UI.radius,
+    padding: 16,
+    marginBottom: 10,
+    ...cardShadow,
+  },
+  challengeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  challengeName: { flex: 1, fontSize: 15, fontWeight: "700", color: DARK },
+  statusPill: {
+    borderRadius: 999,
+    backgroundColor: LIGHT_GREEN,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusText: { fontSize: 11, fontWeight: "700", color: GREEN, textTransform: "capitalize" },
+  progressRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 },
+  progressTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#E8ECE8",
+    overflow: "hidden",
+  },
+  progressFill: { height: "100%", borderRadius: 4, backgroundColor: GREEN },
+  progressText: { fontSize: 12, color: GRAY },
+  challengeFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
+  challengeEmpty: { flex: 1, marginLeft: 10, fontSize: 13, color: GRAY, lineHeight: 19 },
 
   activityRow: {
     flexDirection: "row",

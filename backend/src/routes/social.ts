@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
+import { buildPublicProfile } from "../services/publicProfile.js";
 
 export const usersRouter = Router();
 export const connectionsRouter = Router();
@@ -10,7 +11,7 @@ const requestSchema = z.object({
   userId: z.string().min(1),
 });
 
-type ConnectionRow = {
+export type ConnectionRow = {
   id: string;
   userAId: string;
   userBId: string;
@@ -20,11 +21,11 @@ type ConnectionRow = {
   respondedAt: Date | null;
 };
 
-const PUBLIC_USER = { id: true, name: true, username: true } as const;
+export const PUBLIC_USER = { id: true, name: true, username: true } as const;
 
-type PublicUser = { id: string; name: string; username: string };
+export type PublicUser = { id: string; name: string; username: string };
 
-function otherUserId(connection: ConnectionRow, meId: string): string {
+export function otherUserId(connection: ConnectionRow, meId: string): string {
   return connection.userAId === meId ? connection.userBId : connection.userAId;
 }
 
@@ -32,7 +33,7 @@ function otherUserId(connection: ConnectionRow, meId: string): string {
  * The relationship from the current user's point of view. A rejected request is
  * reported as "none" so the UI lets the user try again.
  */
-function relationship(
+export function relationship(
   connection: ConnectionRow | undefined,
   meId: string
 ):
@@ -56,7 +57,7 @@ function relationship(
 }
 
 /** Every connection row that involves this user, in either column. */
-async function connectionsFor(userId: string): Promise<ConnectionRow[]> {
+export async function connectionsFor(userId: string): Promise<ConnectionRow[]> {
   const [asA, asB] = await Promise.all([
     prisma.connection.findMany({ where: { userAId: userId } }),
     prisma.connection.findMany({ where: { userBId: userId } }),
@@ -111,6 +112,26 @@ usersRouter.get("/", requireAuth, async (req, res) => {
       ...relationship(byOtherUser.get(user.id), meId),
     })),
   });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/users/:id/profile — another user's public carbon profile
+// ---------------------------------------------------------------------------
+// The response is assembled server-side from only the fields the profile owner
+// marked public. Private goals, private challenges and hidden trends never
+// enter the payload, and no email/password fields are selected.
+usersRouter.get("/:id/profile", requireAuth, async (req, res) => {
+  const userId = String(req.params.id);
+  if (!userId) return res.status(400).json({ message: "Invalid user id" });
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: PUBLIC_USER,
+  });
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const shared = await buildPublicProfile(userId);
+  res.json({ profile: { user, ...shared } });
 });
 
 // ---------------------------------------------------------------------------

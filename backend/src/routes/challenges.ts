@@ -5,6 +5,11 @@ import {
   CHALLENGE_TARGET_UNITS,
   CHALLENGE_TARGET_DIRECTIONS,
 } from "../data/activities.js";
+import {
+  activityIdsForChallenge,
+  challengeProgress,
+  type ActivityForProgress,
+} from "../services/challengeProgress.js";
 
 import {
   Router,
@@ -174,6 +179,24 @@ async function requireOrganizer(
   }
 }
 
+// Any signed-in user (not just organizers) may read their own challenges.
+function requireUser(req: Request, res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith("Bearer ")) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
+  try {
+    const decoded = jwt.verify(header.slice(7), env.jwtSecret);
+    if (typeof decoded === "string" || typeof decoded.userId !== "string") {
+      return res.status(401).json({ message: "Authentication required" });
+    }
+    req.userId = decoded.userId;
+    next();
+  } catch {
+    return res.status(401).json({ message: "Invalid or expired token" });
+  }
+}
+
 // --------------------------------------------------
 // CHALLENGE STATUS
 // --------------------------------------------------
@@ -264,6 +287,52 @@ router.get("/", async (_req, res) => {
       ),
     })),
   });
+});
+
+// --------------------------------------------------
+// GET /api/challenges/mine
+// Challenges the current user joined, with status and progress.
+// Must be declared before /:id so "mine" is not read as an id.
+// --------------------------------------------------
+
+router.get("/mine", requireUser, async (req, res) => {
+  const memberships = await prisma.challengeParticipant.findMany({
+    where: { userId: req.userId! },
+    orderBy: { joinedAt: "desc" },
+    select: { challengeId: true, joinedAt: true, isPublic: true },
+  });
+  const challengeIds = memberships.map((m) => m.challengeId);
+  const challenges = challengeIds.length
+    ? await prisma.challenge.findMany({ where: { id: { in: challengeIds } } })
+    : [];
+  const challengeById = new Map(challenges.map((c) => [c.id, c]));
+  const activityIds = new Set<string>();
+  for (const challenge of challenges) {
+    for (const id of activityIdsForChallenge(challenge)) activityIds.add(id);
+  }
+  const activities: ActivityForProgress[] = activityIds.size
+    ? (await prisma.activityLog.findMany({
+        where: { userId: req.userId!, activityId: { in: [...activityIds] } },
+        select: { activityId: true, unit: true, distance: true, createdAt: true },
+      })) as ActivityForProgress[]
+    : [];
+
+  const joined = memberships.flatMap((membership) => {
+    const challenge = challengeById.get(membership.challengeId);
+    if (!challenge) return [];
+    return [{
+      id: challenge.id,
+      name: challenge.name,
+      description: challenge.description,
+      startDate: challenge.startDate.toISOString(),
+      endDate: challenge.endDate.toISOString(),
+      joinedAt: membership.joinedAt.toISOString(),
+      isPublic: membership.isPublic,
+      ...challengeProgress(challenge, activities),
+    }];
+  });
+
+  return res.json({ challenges: joined });
 });
 
 // --------------------------------------------------
