@@ -77,6 +77,7 @@ export function createFakePrisma() {
   let connections: Row[] = [];
   let goals: Row[] = [];
   let privacySettings: Row[] = [];
+  let areaContributions: Row[] = [];
 
   const nextId = (prefix: string) => `${prefix}_${++seq}`;
   // Monotonic timestamps keep "order by createdAt" deterministic in tests.
@@ -282,6 +283,14 @@ export function createFakePrisma() {
     },
   };
 
+  const areaContribution = {
+    deleteMany: async ({ where }: any = {}) => {
+      const before = areaContributions.length;
+      areaContributions = areaContributions.filter((c) => !matches(c, where));
+      return { count: before - areaContributions.length };
+    },
+  };
+
   return {
     user,
     emailVerificationCode,
@@ -290,6 +299,9 @@ export function createFakePrisma() {
     connection,
     goal,
     privacySetting,
+    areaContribution,
+    // The privacy route turns sharing off in a transaction (upsert + cleanup).
+    $transaction: async (operations: Promise<any>[]) => Promise.all(operations),
 
     reset() {
       seq = 0;
@@ -300,6 +312,7 @@ export function createFakePrisma() {
       connections = [];
       goals = [];
       privacySettings = [];
+      areaContributions = [];
     },
 
     seed: {
