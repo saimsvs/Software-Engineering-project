@@ -1,5 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { TAB_BAR_CLEARANCE, UI, cardShadow } from "@/constants/ui";
+import {
+  durationText,
+  rulesText,
+  statusLabel,
+  targetText,
+  type ChallengeDisplay,
+} from "@/utils/challengeDisplay";
 import { apiFetch } from "@/utils/api";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -44,10 +51,9 @@ type RequestItem = {
   user: { id: string; name: string; username: string };
 };
 
-type ChallengeItem = {
+type ChallengeItem = ChallengeDisplay & {
   id: string;
   name: string;
-  status?: "upcoming" | "active" | "completed";
 };
 
 function initials(name: string): string {
@@ -201,7 +207,7 @@ export default function CommunityScreen() {
   const openProfile = (user: { id: string; name: string }) =>
     router.push({ pathname: "/user/[id]", params: { id: user.id } });
 
-  const openForum = (challenge: ChallengeItem) =>
+  const openChallenge = (challenge: ChallengeItem) =>
     router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } });
 
   const renderPersonAction = (person: Person) => {
@@ -371,25 +377,45 @@ export default function CommunityScreen() {
 
         {challenges.length > 0 && (
           <>
-            <Text style={styles.sectionTitle}>Challenges</Text>
+            <Text style={styles.sectionTitle}>Browse Challenges</Text>
             {challenges.map((challenge) => (
               <TouchableOpacity
                 key={challenge.id}
                 style={styles.card}
                 activeOpacity={0.6}
-                onPress={() => openForum(challenge)}
-                accessibilityLabel={`Open ${challenge.name} forum`}
+                onPress={() => openChallenge(challenge)}
+                accessibilityLabel={`View ${challenge.name} details`}
               >
                 <View style={styles.avatar}>
                   <Ionicons name="trophy-outline" size={20} color={GREEN} />
                 </View>
                 <View style={styles.personInfo}>
                   <Text style={styles.personName}>{challenge.name}</Text>
-                  <Text style={styles.personMeta}>
-                    {challenge.status ? `${challenge.status} · ` : ""}Open forum
+                  <Text style={styles.personMeta}>{targetText(challenge)}</Text>
+                  <Text style={styles.personMeta}>{durationText(challenge)}</Text>
+                  <Text style={styles.personMeta} numberOfLines={2}>
+                    {rulesText(challenge)}
                   </Text>
                 </View>
-                <Text style={styles.chevron}>›</Text>
+                <View
+                  style={[
+                    styles.challengeStatusPill,
+                    challenge.status === "completed"
+                      ? styles.challengeStatusCompleted
+                      : challenge.status === "active"
+                      ? styles.challengeStatusActive
+                      : styles.challengeStatusUpcoming,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.challengeStatusText,
+                      challenge.status === "completed" && styles.challengeStatusTextCompleted,
+                    ]}
+                  >
+                    {statusLabel(challenge.status)}
+                  </Text>
+                </View>
               </TouchableOpacity>
             ))}
           </>
@@ -524,6 +550,18 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   statusPillText: { color: GREEN, fontSize: 12, fontWeight: "600" },
+  challengeStatusPill: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    marginLeft: 8,
+    alignSelf: "flex-start",
+  },
+  challengeStatusActive: { backgroundColor: LIGHT_GREEN },
+  challengeStatusUpcoming: { backgroundColor: "#FFF3E0" },
+  challengeStatusCompleted: { backgroundColor: "#ECECEC" },
+  challengeStatusText: { color: GREEN, fontSize: 11, fontWeight: "700" },
+  challengeStatusTextCompleted: { color: GRAY },
   chevron: { fontSize: 22, color: GRAY, marginLeft: 8 },
 
   empty: {

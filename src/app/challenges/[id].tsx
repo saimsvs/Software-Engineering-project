@@ -1,5 +1,11 @@
 import { ScreenHeader } from "@/components/screen-header";
 import { UI, cardShadow } from "@/constants/ui";
+import {
+  durationText,
+  rulesText,
+  statusLabel,
+  targetText,
+} from "@/utils/challengeDisplay";
 import { apiFetch } from "@/utils/api";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -325,22 +331,27 @@ export default function ChallengeForumScreen() {
               </View>
               <Text style={s.body}>{shownChallenge.description}</Text>
               <View style={s.rowBetween}>
-                <Text style={s.muted}>
-                  Target: {shownChallenge.targetDirection === "at_most" ? "at most" : "at least"}{" "}
-                  {fmt(shownChallenge.targetValue)} {shownChallenge.targetUnit}
-                </Text>
+                <Text style={s.muted}>Target: {targetText(shownChallenge)}</Text>
                 {!!shownChallenge.status && (
-                  <View style={s.statusPill}>
-                    <Text style={s.statusText}>{shownChallenge.status}</Text>
+                  <View
+                    style={[
+                      s.statusPill,
+                      shownChallenge.status === "completed" && s.statusPillCompleted,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        s.statusText,
+                        shownChallenge.status === "completed" && s.statusTextCompleted,
+                      ]}
+                    >
+                      {statusLabel(shownChallenge.status)}
+                    </Text>
                   </View>
                 )}
               </View>
-              <Text style={s.muted}>
-                {day(shownChallenge.startDate)} – {day(shownChallenge.endDate)}
-              </Text>
-              {!!shownChallenge.activityRules?.instructions && (
-                <Text style={s.note}>{shownChallenge.activityRules.instructions}</Text>
-              )}
+              <Text style={s.muted}>{durationText(shownChallenge)}</Text>
+              <Text style={s.note}>{rulesText(shownChallenge)}</Text>
             </View>
           </>
         )}
@@ -608,6 +619,8 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: { color: UI.greenDark, fontSize: 11, fontWeight: "700", textTransform: "capitalize" },
+  statusPillCompleted: { backgroundColor: "#ECECEC" },
+  statusTextCompleted: { color: UI.muted },
   leaderRow: { flexDirection: "row", alignItems: "center" },
   rankBox: {
     width: 32,

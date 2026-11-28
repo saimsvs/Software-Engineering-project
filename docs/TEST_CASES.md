@@ -122,6 +122,16 @@ Challenges now have memberships, but a membership appears on a public profile on
 
 ---
 
+## Browsing available challenges
+
+- **See what's on.** The Challenges tab lists every challenge, with available ones first and completed ones in their own section. A status pill marks each challenge as Upcoming, Active or Completed.
+- **Key facts on each card.** Every card shows the challenge name, target with direction and unit, start/end dates, and the rules summary (instructions plus the activities that count).
+- **Open details.** Tapping a card opens its full details screen with the description, target, duration and rules; the same cards also appear under Browse Challenges in Community.
+- **Completed is distinct.** Completed challenges are grouped separately, shown with a grey pill and muted card styling, and cannot be mistaken for active or upcoming ones.
+- **Public list.** The list loads without requiring an organizer token; the server computes status from the dates.
+
+---
+
 ## Challenge forum
 
 - **Challenge details are public.** Challenges listed in Community or My Challenges open a screen with the challenge name, description, target and dates even before you join.
@@ -160,7 +170,7 @@ Challenges now have memberships, but a membership appears on a public profile on
 
 ## Not yet verified on a device
 
-Real email delivery, the organizer screen and logout, all offline behaviour, and the Community, public-profile, challenge-details, dashboard and forum/post screens. The test suite runs locally with `npm test`; wiring it into CI is a later step.
+Real email delivery, the organizer screen and logout, all offline behaviour, and the Community, Challenges, public-profile, challenge-details, dashboard and forum/post screens. The test suite runs locally with `npm test`; wiring it into CI is a later step.
 
 ---
 
@@ -187,5 +197,5 @@ Team CarbonTrail's Definition of Done applies to every user story completed in S
 
 ### Evidence for the public-profile and forum stories
 
-`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `FORUM-001…006` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, the joined-challenges dashboard feed with status/progress, leaderboard ordering, and auth/not-found cases. `FORUM-007…009` cover participant-only posts with author name and timestamp, reading existing posts, delete-own-post enforcement, and empty/oversized/unauthenticated input rejection; `FORUM-004` also checks that non-participants cannot read or write posts. Backend and frontend TypeScript checks pass, and the full suite reports 123 tests with 118 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including `ChallengeParticipant`, `Challenge.targetDirection` and `ChallengePost`) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
+`PROFILE-001…011` in `backend/tests/profile.test.ts` cover opening a profile, the public-goals-only projection, opt-in trends, public-only challenge memberships, authentication and ownership, and the goal visibility toggle. `BROWSE-001` in `backend/tests/challenges.test.ts` confirms the public challenge list carries the name, target, duration, rules and server-computed status for upcoming, active and completed challenges. `FORUM-001…006` in `backend/tests/forum.test.ts` cover the public participants list, private-by-default joining, sharing a connection request from the forum, the joined-challenges dashboard feed with status/progress, leaderboard ordering, and auth/not-found cases. `FORUM-007…009` cover participant-only posts with author name and timestamp, reading existing posts, delete-own-post enforcement, and empty/oversized/unauthenticated input rejection; `FORUM-004` also checks that non-participants cannot read or write posts. Backend and frontend TypeScript checks pass, and the full suite reports 124 tests with 119 passing — the 5 failures are pre-existing `auth.test.ts` expectations that no longer match the current registration/login code, untouched by this work. Device/emulator confirmation, PR approval, applying the migrations (including `ChallengeParticipant`, `Challenge.targetDirection` and `ChallengePost`) on Render, marking the Trello card Done and sprint-review sign-off remain team-owned steps outside this repository.
 

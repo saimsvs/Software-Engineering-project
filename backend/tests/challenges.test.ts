@@ -193,6 +193,39 @@ describe("US13: GET /api/challenges", () => {
     expect(r.body.challenges[0].status).toBe("upcoming");
   });
 
+  it("BROWSE-001 exposes name, target, duration, rules and status for browsing", async () => {
+    mocks.challengeFindMany.mockResolvedValue([
+      dbChallenge({ id: "upcoming-challenge" }),
+      dbChallenge({
+        id: "active-challenge",
+        startDate: new Date("2020-01-01T00:00:00.000Z"),
+        endDate: new Date("2099-12-08T23:59:59.999Z"),
+      }),
+      dbChallenge({
+        id: "completed-challenge",
+        startDate: new Date("2020-01-01T00:00:00.000Z"),
+        endDate: new Date("2020-01-08T23:59:59.999Z"),
+      }),
+    ]);
+
+    const r = await request(app).get("/api/challenges");
+    expect(r.status).toBe(200);
+    expect(r.body.challenges).toHaveLength(3);
+    expect(r.body.challenges[0]).toMatchObject({
+      id: "upcoming-challenge",
+      name: "Travel by Bus",
+      targetValue: 30,
+      targetUnit: "km",
+      targetDirection: "at_least",
+      activityRules: { activityIds: ["bus"], instructions: "Log bus journeys" },
+      status: "upcoming",
+    });
+    expect(r.body.challenges[0].startDate).toMatch(/^2099-12-01/);
+    expect(r.body.challenges[0].endDate).toMatch(/^2099-12-08/);
+    expect(r.body.challenges[1].status).toBe("active");
+    expect(r.body.challenges[2].status).toBe("completed");
+  });
+
   it("returns 404 for a nonexistent challenge", async () => {
     const r = await request(app).get("/api/challenges/missing");
     expect(r.status).toBe(404);

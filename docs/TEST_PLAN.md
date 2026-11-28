@@ -20,6 +20,7 @@
 - API validation/error handling: invalid inputs, expired/invalid codes, duplicate email, wrong password.
 - Basic UI/navigation: auth screens, verify screen, log flow, organizer blank screen.
 - Connections: discover/search users, send request, accept/reject, list connections, remove connection, duplicate prevention.
+- Browsing challenges: public challenge list with name, target, duration, rules and computed status; open details.
 - Challenge forums: participant-only access, public-only participants and goals, leaderboard, and forum posts (create/read/delete).
 
 **Out of scope (for now)**
@@ -82,6 +83,7 @@ Notes:
 | `backend/tests/activity.test.ts` | Activity create/list/update/delete, emission math, ownership, auth |
 | `backend/tests/connections.test.ts` | User discovery/search, requests, accept/reject, duplicate prevention, removal |
 | `backend/tests/profile.test.ts` | Public profiles, public-only goals/memberships, opt-in trends, privacy ownership |
+| `backend/tests/challenges.test.ts` | Challenge creation/editing, public browse list with target/duration/rules/status |
 | `backend/tests/forum.test.ts` | Participant-only forums, public participants/goals, leaderboard, joined challenges, and posts |
 | `backend/tests/health.test.ts` | Health endpoint smoke test |
 
@@ -215,7 +217,20 @@ The Connect action lives in the Community tab and in every challenge's forum. Fo
 | CONN-020 | Unrelated user cannot delete | P1 | Connection A↔B; C logged in | C deletes the connection. | 404; connection unchanged. |
 | CONN-021 | Auth on all endpoints | P0 | No token | Call users/connections endpoints. | 401 on every endpoint. |
 
-### 2.8 Joined challenges dashboard
+### 2.8 Browsing available challenges
+
+User story: *As a user, I want to browse available challenges so that I can find challenges I want to participate in.*
+
+| ID | Title | Priority | Preconditions | Steps | Expected Result |
+|---|---|---:|---|---|---|
+| BROWSE-001 | Browse payload is complete | P0 | Challenges exist with different dates | GET `/api/challenges` without an organizer token. | 200 with each challenge's name, target value/unit/direction, start/end dates, activity rules and status (`upcoming`, `active`, `completed`). |
+| BROWSE-UI-001 | See the challenge list | P0 | At least one challenge exists | Open the Challenges tab (or Browse Challenges in Community). | Every challenge appears with its name, target, duration and rules summary; no auth is needed for the list endpoint. |
+| BROWSE-UI-002 | Open challenge details | P0 | Challenge list is visible | Tap a challenge card. | Details screen shows the name, description, target, duration, instructions and the activities that count. |
+| BROWSE-UI-003 | Completed is distinguishable | P0 | One completed and one active/upcoming challenge exist | Open the Challenges tab. | Active/upcoming cards are in "Available challenges"; the completed card is in its own section with a grey Completed pill and muted styling. |
+
+`BROWSE-001` is automated in `backend/tests/challenges.test.ts`; the UI cases need an emulator/device tap-through.
+
+### 2.9 Joined challenges dashboard
 
 User story: *As a user, I want to see my joined challenges on my dashboard so that I can track them easily.*
 
@@ -229,7 +244,7 @@ User story: *As a user, I want to see my joined challenges on my dashboard so th
 
 Verified by `FORUM-005`, `FORUM-006` and `FORUM-004` in `backend/tests/forum.test.ts`.
 
-### 2.9 Challenge forum posts
+### 2.10 Challenge forum posts
 
 User story: *As a challenge participant, I want to post updates in my challenge's forum so that I can share progress and interact with other participants.*
 
@@ -243,7 +258,7 @@ User story: *As a challenge participant, I want to post updates in my challenge'
 
 The API cases (`FORUM-007…009`) are automated in `backend/tests/forum.test.ts`; non-participant access is also covered by `FORUM-004`. The UI cases need an emulator/device tap-through.
 
-### 2.10 Automation Coverage Map
+### 2.11 Automation Coverage Map
 
 Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real email).
 
@@ -255,6 +270,7 @@ Legend: **A** = automated (`npm test`), **M** = manual (device/emulator or real 
 | ORG-001, ORG-004, ORG-005 | OFF-001…008 (offline queue + sync on device) |
 | ACT-001…007 | SEC-001–004 spot-check against the deployed API |
 | CONN-001…021 | Community tab interaction (tap-through, keyboard, pull-to-refresh) |
+| BROWSE-001 | BROWSE-UI-001…003 (Challenges tab cards, status grouping, details tap-through) |
 | FORUM-001…009, PROFILE-001…011 | Dashboard/challenge screen tap-through; forum connect, leaderboard and post composer/delete UI |
 | SEC-002 (hash-at-rest), SEC-004 | Exploratory / usability sessions |
 
