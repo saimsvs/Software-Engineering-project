@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
+import { activitiesSince, withProgress } from "./features.js";
 
 export const usersRouter = Router();
 export const connectionsRouter = Router();
@@ -110,6 +111,46 @@ usersRouter.get("/", requireAuth, async (req, res) => {
       ...user,
       ...relationship(byOtherUser.get(user.id), meId),
     })),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/users/:id — another user's public profile (US11)
+// Only their name, @username, join date, your connection status and the goals
+// THEY marked public. Never their email, activities, private goals or location.
+// ---------------------------------------------------------------------------
+usersRouter.get("/:id", requireAuth, async (req, res) => {
+  const meId = req.userId!;
+  const id = String(req.params.id);
+
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, username: true, createdAt: true },
+  });
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const goals = await prisma.goal.findMany({
+    where: { userId: id, isPublic: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const activities = goals.length
+    ? await activitiesSince(id, new Date(Math.min(...goals.map((g) => g.createdAt.getTime()))))
+    : [];
+  // Read-only view of each public goal: what it is and how it's going.
+  const publicGoals = goals.map((g) => {
+    const { name, targetValue, targetUnit, category, deadline, progress } = withProgress(g, activities);
+    return { id: g.id, name, targetValue, targetUnit, category, deadline, progress };
+  });
+
+  const rel =
+    id === meId
+      ? { relationship: "self" as const }
+      : relationship((await connectionsFor(meId)).find((c) => otherUserId(c, meId) === id), meId);
+
+  res.json({
+    user: { id: user.id, name: user.name, username: user.username, memberSince: user.createdAt },
+    ...rel,
+    publicGoals,
   });
 });
 

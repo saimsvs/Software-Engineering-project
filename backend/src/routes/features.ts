@@ -144,14 +144,18 @@ const goalSchema = z.object({
   // Omitted or null = every activity counts.
   category: z.enum(GOAL_CATEGORIES).nullable().optional(),
   deadline: z.string().regex(DATE_RE, "Use the format YYYY-MM-DD"),
+  // US11: public goals appear on the user's public profile. Private by default.
+  isPublic: z.boolean().optional(),
 }).strict();
 
-// Fields a user may change after creating a goal. The unit, category and
-// visibility are fixed: changing them would change what the goal measures.
+// Fields a user may change after creating a goal. The unit and category are
+// fixed (changing them would change what the goal measures); visibility can be
+// switched at any time (US11).
 const goalUpdateSchema = z.object({
   name: goalSchema.shape.name.optional(),
   targetValue: goalSchema.shape.targetValue.optional(),
   deadline: goalSchema.shape.deadline.optional(),
+  isPublic: z.boolean().optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
 
 /** End of the given day (UTC) as a Date, or null if it isn't a real future date. */
@@ -183,7 +187,7 @@ type ActivityRow = { emission: number; createdAt: Date; category: string };
  *   - "days": how many different days had at least one activity (UTC dates)
  *   - "kg CO₂e": total emissions logged — an emissions budget to stay within
  */
-function withProgress(goal: GoalRow, activities: ActivityRow[]) {
+export function withProgress(goal: GoalRow, activities: ActivityRow[]) {
   const now = new Date();
   const inWindow = activities.filter(
     (a) =>
@@ -218,7 +222,7 @@ function withProgress(goal: GoalRow, activities: ActivityRow[]) {
   };
 }
 
-async function activitiesSince(userId: string, since: Date): Promise<ActivityRow[]> {
+export async function activitiesSince(userId: string, since: Date): Promise<ActivityRow[]> {
   return prisma.activityLog.findMany({
     where: { userId, createdAt: { gte: since } },
     select: { emission: true, createdAt: true, category: true },
@@ -230,9 +234,9 @@ router.post("/goals", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ message: "Invalid goal details", errors: parsed.error.flatten() });
   const deadline = parseFutureDeadline(parsed.data.deadline);
   if (!deadline) return res.status(400).json({ message: "Choose a future deadline" });
-  const { name, targetValue, targetUnit, category } = parsed.data;
+  const { name, targetValue, targetUnit, category, isPublic } = parsed.data;
   const goal = await prisma.goal.create({
-    data: { userId: req.userId!, name, targetValue, targetUnit, category: category ?? null, deadline, isPublic: false },
+    data: { userId: req.userId!, name, targetValue, targetUnit, category: category ?? null, deadline, isPublic: isPublic ?? false },
   });
   res.status(201).json({ goal: withProgress(goal, []) });
 });
@@ -245,13 +249,13 @@ router.get("/goals", async (req, res) => {
   res.json({ goals: goals.map((g) => withProgress(g, activities)) });
 });
 
-// PATCH /api/features/goals/:id — edit name, target and/or deadline of MY goal
+// PATCH /api/features/goals/:id — edit name, target, deadline and/or visibility of MY goal
 router.patch("/goals/:id", async (req, res) => {
   const parsed = goalUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     const unknown = parsed.error.issues.find((i) => i.code === "unrecognized_keys");
     return res.status(400).json({
-      message: unknown ? "Only the goal's name, target and deadline can be changed" : parsed.error.issues[0]?.message ?? "Invalid goal details",
+      message: unknown ? "Only the goal's name, target, deadline and visibility can be changed" : parsed.error.issues[0]?.message ?? "Invalid goal details",
     });
   }
 
@@ -259,8 +263,9 @@ router.patch("/goals/:id", async (req, res) => {
   const existing = await prisma.goal.findFirst({ where: { id: String(req.params.id), userId: req.userId! } });
   if (!existing) return res.status(404).json({ message: "Goal not found" });
 
-  const data: { name?: string; targetValue?: number; deadline?: Date } = {};
+  const data: { name?: string; targetValue?: number; deadline?: Date; isPublic?: boolean } = {};
   if (parsed.data.name !== undefined) data.name = parsed.data.name;
+  if (parsed.data.isPublic !== undefined) data.isPublic = parsed.data.isPublic;
   if (parsed.data.targetValue !== undefined) data.targetValue = parsed.data.targetValue;
   if (parsed.data.deadline !== undefined) {
     const deadline = parseFutureDeadline(parsed.data.deadline);

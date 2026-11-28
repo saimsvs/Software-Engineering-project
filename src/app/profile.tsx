@@ -82,37 +82,6 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const Row = ({
-    icon,
-    label,
-    value,
-    right,
-    danger,
-    onPress,
-  }: {
-    icon: IconName;
-    label: string;
-    value?: string;
-    right?: React.ReactNode;
-    danger?: boolean;
-    onPress?: () => void;
-  }) => (
-    <TouchableOpacity
-      style={styles.row}
-      activeOpacity={onPress ? 0.6 : 1}
-      onPress={onPress}
-      disabled={!onPress && !right}
-    >
-      <Ionicons name={icon} size={18} color={danger ? RED : GRAY} style={styles.rowIcon} />
-      <Text style={[styles.rowLabel, danger && { color: RED }]}>{label}</Text>
-      {value ? (
-        <View style={styles.rowBadge}>
-          <Text style={styles.rowBadgeText}>{value}</Text>
-        </View>
-      ) : null}
-      {right ?? (onPress ? <Text style={styles.chevron}>›</Text> : null)}
-    </TouchableOpacity>
-  );
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -122,9 +91,6 @@ export default function ProfileScreen() {
         <View style={styles.avatarWrap}>
           <View style={styles.avatar}>
             <Ionicons name="person" size={40} color={GREEN} />
-          </View>
-          <View style={styles.cameraBadge}>
-            <Ionicons name="camera-outline" size={14} color={DARK} />
           </View>
         </View>
 
@@ -149,7 +115,6 @@ export default function ProfileScreen() {
 
         <Text style={styles.sectionTitle}>Settings</Text>
         <View style={styles.card}>
-          <Row icon="create-outline" label="Edit Profile" onPress={() => Alert.alert("Edit Profile", "Coming soon")} />
           <Row
             icon="resize-outline"
             label="Units (km / miles)"
@@ -166,17 +131,47 @@ export default function ProfileScreen() {
 
         <Text style={styles.sectionTitle}>Account</Text>
         <View style={styles.card}>
-          <Row
-            icon="download-outline"
-            label="Export Data"
-            onPress={() => Alert.alert("Export", "Coming soon")}
-          />
           <Row icon="log-out-outline" label="Log Out" danger onPress={onLogout} />
         </View>
 
         <Text style={styles.version}>CarbonTrail v1.0.0</Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** One tappable settings row (icon, label, optional badge, chevron). */
+function Row({
+  icon,
+  label,
+  value,
+  right,
+  danger,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  value?: string;
+  right?: React.ReactNode;
+  danger?: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={styles.row}
+      activeOpacity={onPress ? 0.6 : 1}
+      onPress={onPress}
+      disabled={!onPress && !right}
+    >
+      <Ionicons name={icon} size={18} color={danger ? RED : GRAY} style={styles.rowIcon} />
+      <Text style={[styles.rowLabel, danger && { color: RED }]}>{label}</Text>
+      {value ? (
+        <View style={styles.rowBadge}>
+          <Text style={styles.rowBadgeText}>{value}</Text>
+        </View>
+      ) : null}
+      {right ?? (onPress ? <Text style={styles.chevron}>›</Text> : null)}
+    </TouchableOpacity>
   );
 }
 
@@ -209,18 +204,6 @@ const styles = StyleSheet.create({
     backgroundColor: LIGHT_GREEN,
     justifyContent: "center",
     alignItems: "center",
-  },
-  cameraBadge: {
-    position: "absolute",
-    right: -2,
-    bottom: -2,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: UI.card,
-    justifyContent: "center",
-    alignItems: "center",
-    ...cardShadow,
   },
 
   name: { fontSize: 24, fontWeight: "800", color: DARK, letterSpacing: -0.4 },

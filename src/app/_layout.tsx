@@ -65,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="privacy" />
           <Stack.Screen name="goals" />
           <Stack.Screen name="stats" />
+          <Stack.Screen name="user/[id]" />
         </Stack>
       </SafeAreaView>
     </ThemeProvider>
