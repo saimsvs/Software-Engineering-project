@@ -191,27 +191,6 @@ export default function GoalsScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   }
 
-  /** US11: switch a goal between public and private straight from its card. */
-  async function toggleVisibility(g: Goal) {
-    setBusyId(g.id);
-    setFormError("");
-    setSuccess("");
-    try {
-      const response = await apiFetch(`/api/features/goals/${g.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isPublic: !g.isPublic }),
-      });
-      if (!response.ok) throw new Error();
-      if (editingId === g.id) setIsPublic(!g.isPublic);
-      setSuccess(g.isPublic ? `"${g.name}" is now private.` : `"${g.name}" is now on your public profile.`);
-      await refresh();
-    } catch {
-      setFormError("Couldn't change who can see that goal. Check your connection and try again.");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   function remove(g: Goal) {
     confirmDelete(g.name, async () => {
       setBusyId(g.id);
@@ -254,6 +233,7 @@ export default function GoalsScreen() {
       setGoals((prev) =>
         prev.map((item) => (item.id === g.id ? { ...item, isPublic: updated.isPublic } : item))
       );
+      if (editingId === g.id) setIsPublic(updated.isPublic);
       setSuccess(
         updated.isPublic
           ? `"${g.name}" is now shown on your public profile.`
@@ -491,15 +471,11 @@ export default function GoalsScreen() {
                     <Text style={s.countsText}>{countsLabel(g.category)}</Text>
                     <Text style={s.help}>
                       Due {g.deadline.slice(0, 10)}
-<<<<<<< HEAD
-                      {daysLeft > 0 ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left` : " · Ended"}
-=======
                       {daysLeft === null
                         ? ""
                         : daysLeft > 0
                           ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left`
                           : " · Ended"}
->>>>>>> dev_saim
                       {g.isPublic ? " · Public" : " · Private"}
                     </Text>
                   </View>
@@ -533,7 +509,6 @@ export default function GoalsScreen() {
                 <View style={s.goalActions}>
                   <TouchableOpacity
                     style={s.actionBtn}
-<<<<<<< HEAD
                     onPress={() => toggleShare(g)}
                     disabled={busyId === g.id}
                     accessibilityLabel={
@@ -554,14 +529,6 @@ export default function GoalsScreen() {
                           ? "Make private"
                           : "Share"}
                     </Text>
-=======
-                    onPress={() => toggleVisibility(g)}
-                    disabled={busyId === g.id}
-                    accessibilityLabel={g.isPublic ? `Make ${g.name} private` : `Make ${g.name} public`}
-                  >
-                    <Ionicons name={g.isPublic ? "lock-closed-outline" : "globe-outline"} size={16} color={UI.ink} />
-                    <Text style={s.actionText}>{g.isPublic ? "Make private" : "Make public"}</Text>
->>>>>>> dev_saim
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={s.actionBtn}

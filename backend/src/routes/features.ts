@@ -149,13 +149,8 @@ const goalSchema = z.object({
 }).strict();
 
 // Fields a user may change after creating a goal. The unit and category are
-<<<<<<< HEAD
-// fixed: changing them would change what the goal measures. Visibility can be
-// toggled so the goal can be shared on (or removed from) a public profile.
-=======
 // fixed (changing them would change what the goal measures); visibility can be
 // switched at any time (US11).
->>>>>>> dev_saim
 const goalUpdateSchema = z.object({
   name: goalSchema.shape.name.optional(),
   targetValue: goalSchema.shape.targetValue.optional(),
@@ -254,11 +249,7 @@ router.get("/goals", async (req, res) => {
   res.json({ goals: goals.map((g) => withProgress(g, activities)) });
 });
 
-<<<<<<< HEAD
-// PATCH /api/features/goals/:id — edit name, target, deadline or visibility of MY goal
-=======
 // PATCH /api/features/goals/:id — edit name, target, deadline and/or visibility of MY goal
->>>>>>> dev_saim
 router.patch("/goals/:id", async (req, res) => {
   const parsed = goalUpdateSchema.safeParse(req.body);
   if (!parsed.success) {

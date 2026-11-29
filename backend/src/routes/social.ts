@@ -2,11 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
-<<<<<<< HEAD
 import { buildPublicProfile } from "../services/publicProfile.js";
-=======
 import { activitiesSince, withProgress } from "./features.js";
->>>>>>> dev_saim
 
 export const usersRouter = Router();
 export const connectionsRouter = Router();
@@ -119,7 +116,6 @@ usersRouter.get("/", requireAuth, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-<<<<<<< HEAD
 // GET /api/users/:id/profile — another user's public carbon profile
 // ---------------------------------------------------------------------------
 // The response is assembled server-side from only the fields the profile owner
@@ -131,13 +127,28 @@ usersRouter.get("/:id/profile", requireAuth, async (req, res) => {
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: PUBLIC_USER,
+    select: { ...PUBLIC_USER, createdAt: true },
   });
   if (!user) return res.status(404).json({ message: "User not found" });
 
+  // Relationship drives the Connect / Accept / Reject button on the profile.
+  const meId = req.userId!;
+  const rel =
+    userId === meId
+      ? { relationship: "self" as const }
+      : relationship(
+          (await connectionsFor(meId)).find((c) => otherUserId(c, meId) === userId),
+          meId
+        );
+
   const shared = await buildPublicProfile(userId);
-  res.json({ profile: { user, ...shared } });
-=======
+  const { createdAt, ...publicUser } = user;
+  res.json({
+    profile: { user: { ...publicUser, memberSince: createdAt }, ...shared, ...rel },
+  });
+});
+
+// ---------------------------------------------------------------------------
 // GET /api/users/:id — another user's public profile (US11)
 // Only their name, @username, join date, your connection status and the goals
 // THEY marked public. Never their email, activities, private goals or location.
@@ -175,7 +186,6 @@ usersRouter.get("/:id", requireAuth, async (req, res) => {
     ...rel,
     publicGoals,
   });
->>>>>>> dev_saim
 });
 
 // ---------------------------------------------------------------------------

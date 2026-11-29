@@ -51,6 +51,7 @@ describe("PROFILE public profile", () => {
       id: bob.id,
       name: "Bob Brown",
       username: "bob",
+      memberSince: expect.any(String),
     });
     expect(JSON.stringify(res.body)).not.toContain("passwordHash");
     expect(JSON.stringify(res.body)).not.toContain("bob@example.com");

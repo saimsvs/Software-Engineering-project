@@ -62,12 +62,9 @@ function initials(name: string): string {
 
 export default function CommunityScreen() {
   const router = useRouter();
-<<<<<<< HEAD
-=======
   /** Open someone's public profile (their name, @username and public goals). */
   const openProfile = (userId: string) =>
     router.push({ pathname: "/user/[id]", params: { id: userId } });
->>>>>>> dev_saim
   const [query, setQuery] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
@@ -215,9 +212,6 @@ export default function CommunityScreen() {
     );
 
   // Tapping the person (but not their action button) opens the public profile.
-  const openProfile = (user: { id: string; name: string }) =>
-    router.push({ pathname: "/user/[id]", params: { id: user.id } });
-
   const openChallenge = (challenge: ChallengeItem) =>
     router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } });
 
@@ -315,37 +309,18 @@ export default function CommunityScreen() {
             {requests.map((item) => (
               <View key={item.id} style={styles.card}>
                 <TouchableOpacity
-<<<<<<< HEAD
                   style={styles.personLink}
                   activeOpacity={0.6}
-                  onPress={() => openProfile(item.user)}
+                  onPress={() => openProfile(item.user.id)}
                   accessibilityLabel={`View ${item.user.name}'s public profile`}
                 >
                   <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
-=======
-                  style={styles.personTap}
-                  onPress={() => openProfile(item.user.id)}
-                  activeOpacity={0.6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`View ${item.user.name}'s profile`}
-                >
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
-                      {initials(item.user.name)}
-                    </Text>
->>>>>>> dev_saim
                   </View>
                   <View style={styles.personInfo}>
                     <Text style={styles.personName}>{item.user.name}</Text>
                     {!!item.user.username && (
-<<<<<<< HEAD
                       <Text style={styles.personUsername}>@{item.user.username}</Text>
-=======
-                      <Text style={styles.personUsername}>
-                        @{item.user.username}
-                      </Text>
->>>>>>> dev_saim
                     )}
                     <Text style={styles.personMeta}>Wants to connect</Text>
                   </View>
@@ -377,37 +352,18 @@ export default function CommunityScreen() {
             {connections.map((item) => (
               <View key={item.id} style={styles.card}>
                 <TouchableOpacity
-<<<<<<< HEAD
                   style={styles.personLink}
                   activeOpacity={0.6}
-                  onPress={() => openProfile(item.user)}
+                  onPress={() => openProfile(item.user.id)}
                   accessibilityLabel={`View ${item.user.name}'s public profile`}
                 >
                   <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{initials(item.user.name)}</Text>
-=======
-                  style={styles.personTap}
-                  onPress={() => openProfile(item.user.id)}
-                  activeOpacity={0.6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`View ${item.user.name}'s profile`}
-                >
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
-                      {initials(item.user.name)}
-                    </Text>
->>>>>>> dev_saim
                   </View>
                   <View style={styles.personInfo}>
                     <Text style={styles.personName}>{item.user.name}</Text>
                     {!!item.user.username && (
-<<<<<<< HEAD
                       <Text style={styles.personUsername}>@{item.user.username}</Text>
-=======
-                      <Text style={styles.personUsername}>
-                        @{item.user.username}
-                      </Text>
->>>>>>> dev_saim
                     )}
                     <Text style={styles.personMeta}>Connected</Text>
                   </View>
@@ -485,18 +441,10 @@ export default function CommunityScreen() {
         {people.map((person) => (
           <View key={person.id} style={styles.card}>
             <TouchableOpacity
-<<<<<<< HEAD
               style={styles.personLink}
               activeOpacity={0.6}
-              onPress={() => openProfile(person)}
-              accessibilityLabel={`View ${person.name}'s public profile`}
-=======
-              style={styles.personTap}
               onPress={() => openProfile(person.id)}
-              activeOpacity={0.6}
-              accessibilityRole="button"
-              accessibilityLabel={`View ${person.name}'s profile`}
->>>>>>> dev_saim
+              accessibilityLabel={`View ${person.name}'s public profile`}
             >
               <View style={styles.avatar}>
                 <Text style={styles.avatarText}>{initials(person.name)}</Text>
@@ -510,17 +458,10 @@ export default function CommunityScreen() {
                   {person.relationship === "connected"
                     ? "Connected"
                     : person.relationship === "request_sent"
-<<<<<<< HEAD
                     ? "Request sent"
                     : person.relationship === "request_received"
                     ? "Sent you a request"
                     : "Not connected"}
-=======
-                      ? "Request sent"
-                      : person.relationship === "request_received"
-                        ? "Sent you a request"
-                        : "Not connected"}
->>>>>>> dev_saim
                 </Text>
               </View>
             </TouchableOpacity>
@@ -587,11 +528,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   avatarText: { fontSize: 16, fontWeight: "700", color: GREEN },
-<<<<<<< HEAD
   personLink: { flex: 1, flexDirection: "row", alignItems: "center" },
-=======
-  personTap: { flex: 1, flexDirection: "row", alignItems: "center" },
->>>>>>> dev_saim
   personInfo: { flex: 1, marginLeft: 12 },
   personName: { fontSize: 15, fontWeight: "600", color: DARK },
   personUsername: { fontSize: 13, color: GREEN, marginTop: 1 },
