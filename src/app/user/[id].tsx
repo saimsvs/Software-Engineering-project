@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -32,8 +33,12 @@ type Trend = {
   byCategory: { category: string; kg: number }[];
 };
 
+type Relationship = "self" | "none" | "connected" | "request_sent" | "request_received";
+
 type PublicProfile = {
-  user: { id: string; name: string; username: string };
+  user: { id: string; name: string; username: string; memberSince?: string };
+  relationship?: Relationship;
+  connectionId?: string;
   goals: SharedGoal[];
   challenges: { id: string; name: string; joinedAt: string }[];
   trends: Trend | null;
@@ -56,6 +61,8 @@ export default function PublicProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -81,6 +88,28 @@ export default function PublicProfileScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  /** Connect / accept / reject, then reload so the button shows the new state. */
+  async function act(kind: "connect" | "accept" | "reject") {
+    if (!profile || busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      const res =
+        kind === "connect"
+          ? await apiFetch("/api/connections", {
+              method: "POST",
+              body: JSON.stringify({ userId: profile.user.id }),
+            })
+          : await apiFetch(`/api/connections/${profile.connectionId}/${kind}`, { method: "POST" });
+      if (!res.ok) throw new Error();
+      await load();
+    } catch {
+      setActionError("That didn't go through. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const maxKg = profile?.trends
     ? Math.max(1, ...profile.trends.days.map((d) => d.kg))
@@ -122,6 +151,21 @@ export default function PublicProfileScreen() {
               {!!profile.user.username && (
                 <Text style={s.username}>@{profile.user.username}</Text>
               )}
+              {!!profile.user.memberSince && (
+                <Text style={s.since}>
+                  Member since{" "}
+                  {new Date(profile.user.memberSince).toLocaleDateString(undefined, {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </Text>
+              )}
+              <ConnectionAction
+                relationship={profile.relationship ?? "none"}
+                busy={busy}
+                onAct={act}
+              />
+              {!!actionError && <Text style={s.actionError}>{actionError}</Text>}
               <View style={s.shareNote}>
                 <Ionicons name="eye-outline" size={14} color={UI.green} />
                 <Text style={s.shareNoteText}>Only information shared publicly is shown here.</Text>
@@ -262,6 +306,66 @@ export default function PublicProfileScreen() {
   );
 }
 
+function ConnectionAction({
+  relationship,
+  busy,
+  onAct,
+}: {
+  relationship: Relationship;
+  busy: boolean;
+  onAct: (kind: "connect" | "accept" | "reject") => void;
+}) {
+  if (relationship === "self") {
+    return <Text style={s.selfNote}>This is how other people see your profile.</Text>;
+  }
+  if (relationship === "connected") {
+    return (
+      <View style={[s.pill, { backgroundColor: UI.greenSoft }]}>
+        <Ionicons name="checkmark-circle" size={16} color={UI.green} />
+        <Text style={[s.pillText, { color: UI.green }]}>Connected</Text>
+      </View>
+    );
+  }
+  if (relationship === "request_sent") {
+    return (
+      <View style={[s.pill, { backgroundColor: UI.bg }]}>
+        <Ionicons name="time-outline" size={16} color={UI.muted} />
+        <Text style={[s.pillText, { color: UI.muted }]}>Request sent</Text>
+      </View>
+    );
+  }
+  if (relationship === "request_received") {
+    return (
+      <View style={s.actionsRow}>
+        <Pressable
+          disabled={busy}
+          onPress={() => onAct("accept")}
+          style={({ pressed }) => [s.primaryBtn, (pressed || busy) && s.dim]}
+        >
+          <Text style={s.primaryBtnText}>Accept request</Text>
+        </Pressable>
+        <Pressable
+          disabled={busy}
+          onPress={() => onAct("reject")}
+          style={({ pressed }) => [s.secondaryBtn, (pressed || busy) && s.dim]}
+        >
+          <Text style={s.secondaryBtnText}>Reject</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      disabled={busy}
+      onPress={() => onAct("connect")}
+      style={({ pressed }) => [s.primaryBtn, s.connectBtn, (pressed || busy) && s.dim]}
+    >
+      <Ionicons name="person-add-outline" size={16} color="#fff" />
+      <Text style={s.primaryBtnText}>{busy ? "Sending…" : "Connect"}</Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: UI.bg },
   content: { padding: 20, paddingBottom: 40 },
@@ -281,6 +385,40 @@ const s = StyleSheet.create({
   avatarText: { fontSize: 26, fontWeight: "800", color: UI.green },
   name: { fontSize: 22, fontWeight: "800", color: UI.ink, textAlign: "center", marginTop: 12 },
   username: { fontSize: 14, color: UI.green, textAlign: "center", marginTop: 2 },
+  since: { fontSize: 12.5, color: UI.muted, marginTop: 6 },
+  selfNote: { fontSize: 13, color: UI.muted, marginTop: 14 },
+  actionError: { fontSize: 12.5, color: "#C62828", marginTop: 8, textAlign: "center" },
+  dim: { opacity: 0.6 },
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 16,
+  },
+  pillText: { fontSize: 13.5, fontWeight: "700" },
+  actionsRow: { flexDirection: "row", gap: 8, marginTop: 16 },
+  primaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: UI.green,
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  connectBtn: { marginTop: 16 },
+  primaryBtnText: { color: "#fff", fontWeight: "700", fontSize: 14 },
+  secondaryBtn: {
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    backgroundColor: UI.bg,
+  },
+  secondaryBtnText: { color: UI.ink, fontWeight: "700", fontSize: 14 },
   shareNote: {
     flexDirection: "row",
     alignItems: "center",

@@ -62,6 +62,9 @@ function initials(name: string): string {
 
 export default function CommunityScreen() {
   const router = useRouter();
+  /** Open someone's public profile (their name, @username and public goals). */
+  const openProfile = (userId: string) =>
+    router.push({ pathname: "/user/[id]", params: { id: userId } });
   const [query, setQuery] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
@@ -125,16 +128,21 @@ export default function CommunityScreen() {
     let cancelled = false;
     const term = query.trim();
 
-    const timer = setTimeout(async () => {
-      try {
-        const res = await apiFetch(`/api/users?q=${encodeURIComponent(term)}`);
-        if (cancelled || !res.ok) return;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data.users)) setPeople(data.users);
-      } catch {
-        // keep previous results
-      }
-    }, term ? 300 : 0);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const res = await apiFetch(
+            `/api/users?q=${encodeURIComponent(term)}`,
+          );
+          if (cancelled || !res.ok) return;
+          const data = await res.json();
+          if (!cancelled && Array.isArray(data.users)) setPeople(data.users);
+        } catch {
+          // keep previous results
+        }
+      },
+      term ? 300 : 0,
+    );
 
     return () => {
       cancelled = true;
@@ -145,7 +153,7 @@ export default function CommunityScreen() {
   const run = async (
     id: string,
     action: () => Promise<Response>,
-    failTitle: string
+    failTitle: string,
   ) => {
     setBusyId(id);
     try {
@@ -170,7 +178,7 @@ export default function CommunityScreen() {
           method: "POST",
           body: JSON.stringify({ userId: person.id }),
         }),
-      "Could not send request"
+      "Could not send request",
     );
 
   const respond = (connectionId: string, action: "accept" | "reject") =>
@@ -180,7 +188,7 @@ export default function CommunityScreen() {
         apiFetch(`/api/connections/${connectionId}/${action}`, {
           method: "POST",
         }),
-      action === "accept" ? "Could not accept" : "Could not reject"
+      action === "accept" ? "Could not accept" : "Could not reject",
     );
 
   const remove = (item: ConnectionItem) =>
@@ -197,16 +205,13 @@ export default function CommunityScreen() {
               item.id,
               () =>
                 apiFetch(`/api/connections/${item.id}`, { method: "DELETE" }),
-              "Could not remove connection"
+              "Could not remove connection",
             ),
         },
-      ]
+      ],
     );
 
   // Tapping the person (but not their action button) opens the public profile.
-  const openProfile = (user: { id: string; name: string }) =>
-    router.push({ pathname: "/user/[id]", params: { id: user.id } });
-
   const openChallenge = (challenge: ChallengeItem) =>
     router.push({ pathname: "/challenges/[id]", params: { id: challenge.id } });
 
@@ -306,7 +311,7 @@ export default function CommunityScreen() {
                 <TouchableOpacity
                   style={styles.personLink}
                   activeOpacity={0.6}
-                  onPress={() => openProfile(item.user)}
+                  onPress={() => openProfile(item.user.id)}
                   accessibilityLabel={`View ${item.user.name}'s public profile`}
                 >
                   <View style={styles.avatar}>
@@ -349,7 +354,7 @@ export default function CommunityScreen() {
                 <TouchableOpacity
                   style={styles.personLink}
                   activeOpacity={0.6}
-                  onPress={() => openProfile(item.user)}
+                  onPress={() => openProfile(item.user.id)}
                   accessibilityLabel={`View ${item.user.name}'s public profile`}
                 >
                   <View style={styles.avatar}>
@@ -438,7 +443,7 @@ export default function CommunityScreen() {
             <TouchableOpacity
               style={styles.personLink}
               activeOpacity={0.6}
-              onPress={() => openProfile(person)}
+              onPress={() => openProfile(person.id)}
               accessibilityLabel={`View ${person.name}'s public profile`}
             >
               <View style={styles.avatar}>
@@ -472,7 +477,13 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: UI.bg },
   content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE },
 
-  title: { fontSize: 30, fontWeight: "800", color: DARK, marginTop: 8, letterSpacing: -0.5 },
+  title: {
+    fontSize: 30,
+    fontWeight: "800",
+    color: DARK,
+    marginTop: 8,
+    letterSpacing: -0.5,
+  },
   subtitle: { fontSize: 14, color: GRAY, marginTop: 4, marginBottom: 16 },
 
   searchBox: {

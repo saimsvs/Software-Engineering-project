@@ -131,6 +131,8 @@ export default function GoalsScreen() {
   const [unit, setUnit] = useState<(typeof units)[number]>("kg CO₂e");
   const [category, setCategory] = useState<Category | null>(null);
   const [deadline, setDeadline] = useState("");
+  // US11: public goals appear on your public profile; private ones only you can see.
+  const [isPublic, setIsPublic] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -170,6 +172,7 @@ export default function GoalsScreen() {
     setDeadline("");
     setUnit("kg CO₂e");
     setCategory(null);
+    setIsPublic(false);
     setErrors({});
     setFormError("");
   }
@@ -181,6 +184,7 @@ export default function GoalsScreen() {
     setUnit(g.targetUnit as (typeof units)[number]);
     setCategory(g.category ?? null);
     setDeadline(g.deadline.slice(0, 10));
+    setIsPublic(g.isPublic);
     setErrors({});
     setFormError("");
     setSuccess("");
@@ -229,6 +233,7 @@ export default function GoalsScreen() {
       setGoals((prev) =>
         prev.map((item) => (item.id === g.id ? { ...item, isPublic: updated.isPublic } : item))
       );
+      if (editingId === g.id) setIsPublic(updated.isPublic);
       setSuccess(
         updated.isPublic
           ? `"${g.name}" is now shown on your public profile.`
@@ -253,7 +258,7 @@ export default function GoalsScreen() {
       const response = editingId
         ? await apiFetch(`/api/features/goals/${editingId}`, {
             method: "PATCH",
-            body: JSON.stringify({ name: name.trim(), targetValue: Number(target), deadline }),
+            body: JSON.stringify({ name: name.trim(), targetValue: Number(target), deadline, isPublic }),
           })
         : await apiFetch("/api/features/goals", {
             method: "POST",
@@ -263,6 +268,7 @@ export default function GoalsScreen() {
               targetUnit: unit,
               category,
               deadline,
+              isPublic,
             }),
           });
       if (!response.ok) {
@@ -377,10 +383,30 @@ export default function GoalsScreen() {
           />
           <FieldError message={errors.deadline} />
 
-          <View style={s.privateRow}>
-            <Ionicons name="lock-closed-outline" size={14} color={UI.green} />
-            <Text style={s.private}>Only you can view this goal</Text>
+          <Text style={s.label}>Who can see it</Text>
+          <View style={s.units}>
+            {([false, true] as const).map((pub) => (
+              <TouchableOpacity
+                key={String(pub)}
+                style={[s.choice, s.visChoice, isPublic === pub && s.selected]}
+                onPress={() => setIsPublic(pub)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isPublic === pub }}
+              >
+                <Ionicons
+                  name={pub ? "globe-outline" : "lock-closed-outline"}
+                  size={14}
+                  color={isPublic === pub ? UI.green : UI.ink}
+                />
+                <Text style={[s.choiceText, isPublic === pub && s.selectedText]}>{pub ? "Public" : "Private"}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
+          <Text style={s.help}>
+            {isPublic
+              ? "Shown on your public profile. Others can view it but can't join or edit it."
+              : "Only you can see this goal."}
+          </Text>
 
           {!!formError && (
             <View style={[s.banner, s.bannerError]} accessibilityLiveRegion="polite">
@@ -421,10 +447,8 @@ export default function GoalsScreen() {
           goals.map((g) => {
             const p = g.progress ?? null;
             const st = p ? STATUS[p.status] : undefined;
-            // Fall back to working out days left here if the server didn't send it.
-            const daysLeft =
-              p?.daysLeft ??
-              Math.max(0, Math.ceil((new Date(g.deadline).getTime() - Date.now()) / 86400000));
+            // The server works out days left; null if it didn't send progress.
+            const daysLeft = p?.daysLeft ?? null;
             const barColor = !p
               ? UI.green
               : p.status === "over_budget"
@@ -447,7 +471,11 @@ export default function GoalsScreen() {
                     <Text style={s.countsText}>{countsLabel(g.category)}</Text>
                     <Text style={s.help}>
                       Due {g.deadline.slice(0, 10)}
-                      {daysLeft > 0 ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left` : " · Ended"}
+                      {daysLeft === null
+                        ? ""
+                        : daysLeft > 0
+                          ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left`
+                          : " · Ended"}
                       {g.isPublic ? " · Public" : " · Private"}
                     </Text>
                   </View>
@@ -558,8 +586,7 @@ const s = StyleSheet.create({
   selected: { backgroundColor: UI.greenSoft },
   choiceText: { color: "#555", fontSize: 13 },
   selectedText: { color: UI.green, fontWeight: "700" },
-  privateRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 12 },
-  private: { color: UI.green, fontSize: 12.5 },
+  visChoice: { flexDirection: "row", alignItems: "center", gap: 6 },
   banner: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginTop: 14 },
   bannerError: { backgroundColor: "#FDECEA" },
   bannerSuccess: { backgroundColor: UI.greenSoft },
