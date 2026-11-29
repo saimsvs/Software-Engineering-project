@@ -144,11 +144,18 @@ const goalSchema = z.object({
   // Omitted or null = every activity counts.
   category: z.enum(GOAL_CATEGORIES).nullable().optional(),
   deadline: z.string().regex(DATE_RE, "Use the format YYYY-MM-DD"),
+  // US11: public goals appear on the user's public profile. Private by default.
+  isPublic: z.boolean().optional(),
 }).strict();
 
 // Fields a user may change after creating a goal. The unit and category are
+<<<<<<< HEAD
 // fixed: changing them would change what the goal measures. Visibility can be
 // toggled so the goal can be shared on (or removed from) a public profile.
+=======
+// fixed (changing them would change what the goal measures); visibility can be
+// switched at any time (US11).
+>>>>>>> dev_saim
 const goalUpdateSchema = z.object({
   name: goalSchema.shape.name.optional(),
   targetValue: goalSchema.shape.targetValue.optional(),
@@ -232,9 +239,9 @@ router.post("/goals", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ message: "Invalid goal details", errors: parsed.error.flatten() });
   const deadline = parseFutureDeadline(parsed.data.deadline);
   if (!deadline) return res.status(400).json({ message: "Choose a future deadline" });
-  const { name, targetValue, targetUnit, category } = parsed.data;
+  const { name, targetValue, targetUnit, category, isPublic } = parsed.data;
   const goal = await prisma.goal.create({
-    data: { userId: req.userId!, name, targetValue, targetUnit, category: category ?? null, deadline, isPublic: false },
+    data: { userId: req.userId!, name, targetValue, targetUnit, category: category ?? null, deadline, isPublic: isPublic ?? false },
   });
   res.status(201).json({ goal: withProgress(goal, []) });
 });
@@ -247,7 +254,11 @@ router.get("/goals", async (req, res) => {
   res.json({ goals: goals.map((g) => withProgress(g, activities)) });
 });
 
+<<<<<<< HEAD
 // PATCH /api/features/goals/:id — edit name, target, deadline or visibility of MY goal
+=======
+// PATCH /api/features/goals/:id — edit name, target, deadline and/or visibility of MY goal
+>>>>>>> dev_saim
 router.patch("/goals/:id", async (req, res) => {
   const parsed = goalUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -263,6 +274,7 @@ router.patch("/goals/:id", async (req, res) => {
 
   const data: { name?: string; targetValue?: number; deadline?: Date; isPublic?: boolean } = {};
   if (parsed.data.name !== undefined) data.name = parsed.data.name;
+  if (parsed.data.isPublic !== undefined) data.isPublic = parsed.data.isPublic;
   if (parsed.data.targetValue !== undefined) data.targetValue = parsed.data.targetValue;
   if (parsed.data.isPublic !== undefined) data.isPublic = parsed.data.isPublic;
   if (parsed.data.deadline !== undefined) {
