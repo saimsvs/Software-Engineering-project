@@ -1,3 +1,4 @@
+import ChallengeModerationPanel from "@/components/challenge-moderation-panel";
 import ChallengeManagerCard from "@/components/challenge-manager-card";
 import { ACTIVITIES } from "@/data/activities";
 import ChallengeDateInput from "@/components/challenge-date-input";
@@ -622,6 +623,8 @@ export default function OrganizerScreen() {
           />
         ))
       )}
+      {/* US27 MODERATION PANEL */}
+      <ChallengeModerationPanel />
     </ScrollView>
   );
 }
