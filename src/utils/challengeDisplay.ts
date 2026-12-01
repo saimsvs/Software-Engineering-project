@@ -63,3 +63,18 @@ export function rulesText(challenge: ChallengeDisplay): string {
   const parts = [instructions, activities ? `Activities: ${activities}` : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" • ") : "No special rules listed.";
 }
+
+/** One line on how someone is doing, worded for "at least" vs "at most" targets. */
+export function progressLine(
+  row: { current: number; target: number; unit: string; achieved: boolean },
+  direction: "at_least" | "at_most",
+  final = false
+): string {
+  const gap = `${fmt(Math.abs(row.target - row.current))} ${row.unit}`;
+  if (direction === "at_most") {
+    if (!row.achieved) return `Over the limit by ${gap}`;
+    return final ? "Stayed within the limit" : `${gap} left before the limit`;
+  }
+  if (row.achieved) return "Target met";
+  return final ? `Finished ${gap} short of the target` : `${gap} to go`;
+}

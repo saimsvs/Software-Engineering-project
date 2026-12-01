@@ -2,6 +2,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { UI, cardShadow } from "@/constants/ui";
 import {
   durationText,
+  progressLine,
   rulesText,
   shortDate,
   statusLabel,
@@ -110,18 +111,6 @@ type Forum = {
 
 const RED = "#C62828";
 const MEDALS = ["#E0A800", "#9AA4AE", "#B87333"]; // gold, silver, bronze
-
-/** One line on how a row is doing, worded for "at least" vs "at most" targets. */
-function progressLine(row: LeaderboardRow, direction: "at_least" | "at_most", final = false): string {
-  if (direction === "at_most") {
-    if (!row.achieved) return `Over the limit by ${fmt(row.current - row.target)} ${row.unit}`;
-    if (final) return "Stayed within the limit";
-    return `${fmt(Math.max(0, row.target - row.current))} ${row.unit} left before the limit`;
-  }
-  if (row.achieved) return "Target met";
-  const gap = `${fmt(Math.max(0, row.target - row.current))} ${row.unit}`;
-  return final ? `Finished ${gap} short of the target` : `${gap} to go`;
-}
 
 function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
