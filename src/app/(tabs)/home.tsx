@@ -9,7 +9,7 @@ import { apiFetch } from "@/utils/api";
 import { progressLine, shortDate } from "@/utils/challengeDisplay";
 import { dequeue, getQueue } from "@/utils/offlineQueue";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -179,32 +179,15 @@ function pendingToEntry(op: PendingOperation): LogEntry | null {
 export default function HomeScreen() {
   const router = useRouter();
   const [recent, setRecent] = useState<RecentItem[]>([]);
-  const [joinedChallenges, setJoinedChallenges] = useState<JoinedChallenge[]>([]);
+  const [joinedChallenges, setJoinedChallenges] = useState<JoinedChallenge[] | null>(null); // null = not loaded yet
+  const [challengesFailed, setChallengesFailed] = useState(false);
+  const hasShownData = useRef(false);
   const [todayKg, setTodayKg] = useState(0);
   const [yesterdayKg, setYesterdayKg] = useState(0);
   const [week, setWeek] = useState<Bar[]>(() => buildWeek([]));
 
-  const loadData = useCallback(async () => {
-    let entries: LogEntry[] | null = null;
-
-    try {
-      const res = await apiFetch("/api/auth/activity?all=1");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.activities)) {
-          entries = data.activities as LogEntry[];
-          // Keep a copy on the phone so history survives being offline.
-          cacheActivities(entries);
-        }
-      }
-    } catch {
-      // Offline — fall back to the cached copy below.
-    }
-
-    if (!entries) {
-      entries = await getCachedActivities();
-    }
-
+  /** Put these activities (plus anything still waiting to upload) on the screen. */
+  const showEntries = useCallback(async (entries: LogEntry[]) => {
     // Anything logged offline lives only in the queue until it syncs, so it
     // has to be merged into the list here (otherwise it looks "lost").
     const queue = await getQueue();
@@ -241,21 +224,49 @@ export default function HomeScreen() {
     setTodayKg(sumDay(allEntries, now));
     setYesterdayKg(sumDay(allEntries, yesterday));
     setWeek(buildWeek(allEntries));
+  }, []);
 
-    // Joined challenges are independent from the offline activity cache: if
-    // the API is unreachable we keep the last list rather than clearing it.
+  const loadChallenges = useCallback(async () => {
+    // Independent from the offline activity cache: if the API is unreachable
+    // we keep the last list rather than clearing it.
     try {
-      const challengeRes = await apiFetch("/api/challenges/mine");
-      if (challengeRes.ok) {
-        const data = await challengeRes.json();
-        if (Array.isArray(data.challenges)) {
-          setJoinedChallenges(data.challenges as JoinedChallenge[]);
+      const res = await apiFetch("/api/challenges/mine");
+      if (!res.ok) throw new Error("SERVER");
+      const data = await res.json();
+      if (Array.isArray(data.challenges)) setJoinedChallenges(data.challenges as JoinedChallenge[]);
+      setChallengesFailed(false);
+    } catch {
+      setChallengesFailed(true);
+    }
+  }, []);
+
+  const loadData = useCallback(async () => {
+    loadChallenges();
+
+    // First time: show what's saved on this phone right away, then refresh
+    // from the server, which can take a while to wake up.
+    if (!hasShownData.current) {
+      hasShownData.current = true;
+      await showEntries(await getCachedActivities());
+    }
+
+    let entries: LogEntry[] | null = null;
+    try {
+      const res = await apiFetch("/api/auth/activity?all=1");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.activities)) {
+          entries = data.activities as LogEntry[];
+          // Keep a copy on the phone so history survives being offline.
+          cacheActivities(entries);
         }
       }
     } catch {
-      // Offline — the cached list stays visible.
+      // Offline — fall back to the cached copy below.
     }
-  }, []);
+
+    await showEntries(entries ?? (await getCachedActivities()));
+  }, [loadChallenges, showEntries]);
 
   // Reload whenever the screen is shown (e.g. back from saving an activity).
   useFocusEffect(
@@ -419,18 +430,22 @@ const onEdit=(item: RecentItem)=>{
 
         <View style={styles.sectionRow}>
           <Text style={styles.sectionTitle}>My Challenges</Text>
-          {joinedChallenges.length > 0 && (
+          {!!joinedChallenges?.length && (
             <TouchableOpacity onPress={() => router.push("/community")}>
               <Text style={styles.link}>Find More</Text>
             </TouchableOpacity>
           )}
         </View>
 
-        {joinedChallenges.length === 0 ? (
+        {!joinedChallenges?.length ? (
           <View style={styles.challengeCard}>
             <Ionicons name="trophy-outline" size={20} color={GREEN} />
             <Text style={styles.challengeEmpty}>
-              You haven&apos;t joined a challenge yet. Find one in Community.
+              {joinedChallenges
+                ? "You haven't joined a challenge yet. Find one in Community."
+                : challengesFailed
+                  ? "Couldn't load your challenges. Check your connection."
+                  : "Loading your challenges…"}
             </Text>
           </View>
         ) : (

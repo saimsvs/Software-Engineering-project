@@ -2,6 +2,7 @@ import { Logo } from "@/components/logo";
 import { Ionicons } from "@expo/vector-icons";
 import { API_URL } from "@/config/api";
 import { resetTo } from "@/utils/nav";
+import { clearActivityCache } from "@/utils/activityCache";
 import { saveToken } from "@/utils/storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -56,6 +57,7 @@ export default function LoginScreen() {
         return;
       }
 
+      await clearActivityCache(); // may belong to whoever used this phone before
       await saveToken(data.token);
       // Clear Login/Register/Verify from the history so "back" from the app
       // doesn't return to them.

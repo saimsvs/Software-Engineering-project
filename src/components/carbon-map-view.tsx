@@ -1,7 +1,7 @@
 "use dom";
 
 /**
- * US22 — the interactive Carbon Map (Leaflet + OpenStreetMap, no API key).
+ * US22 — the interactive Carbon Map (Leaflet + OpenFreeMap vector map, no API key).
  *
  * This is an Expo DOM component: on Android/iOS it runs inside a web view, and
  * on web it renders as a normal part of the page. It only ever receives area
@@ -10,10 +10,15 @@
  */
 // Leaflet needs a real browser `window`, so it is loaded only once the map is on
 // screen (Expo also pre-renders web pages on the server, where there is none).
+import type * as MaplibreLeaflet from "@maplibre/maplibre-gl-leaflet";
 import type * as Leaflet from "leaflet";
+import type * as Maplibre from "maplibre-gl";
 import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import { areaKey, levelFor, type MapArea } from "@/utils/carbon-map";
+import { loadMapStyle } from "@/utils/map-style";
+import workerCode from "@/vendor/maplibre-worker";
 
 type Props = {
   areas: MapArea[];
@@ -63,16 +68,16 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
     const L = require("leaflet") as typeof Leaflet;
     leafletRef.current = L;
     // No zoom buttons (pinch / scroll / double-tap zoom instead) and no corner
-    // credit: the screen shows "Map data © OpenStreetMap contributors" in its
-    // "How this map works" panel, which keeps the map clean.
-    const map = L.map(containerRef.current, { zoomControl: false, attributionControl: false }).setView(DEFAULT_CENTER, 10);
-    // Free OpenStreetMap tiles (no API key), softened to light grey so the
-    // coloured areas stand out instead of competing with roads and labels.
-    const base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    // credit: the screen shows the map credits in its "How this map works" panel.
+    // zoomSnap 0.25 lets the map fit the areas closely instead of jumping whole zoom levels.
+    const map = L.map(containerRef.current, {
+      zoomControl: false,
+      attributionControl: false,
+      zoomSnap: 0.25,
       maxZoom: 15, // past this the ~11 km areas stop being useful
-      attribution: "&copy; OpenStreetMap contributors",
-    }).addTo(map);
-    base.getContainer()!.style.filter = "grayscale(0.75) brightness(1.04) contrast(0.92)";
+    }).setView(DEFAULT_CENTER, 10);
+    let removed = false;
+    addBackground(L, map, () => removed);
     layerRef.current = L.layerGroup().addTo(map);
     // Tapping empty map clears the selection.
     map.on("click", () => void onSelectRef.current(null));
@@ -81,6 +86,7 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
     const t = setTimeout(() => map.invalidateSize(), 200);
     setReady(true);
     return () => {
+      removed = true;
       clearTimeout(t);
       map.remove();
       mapRef.current = null;
@@ -123,16 +129,18 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
       // Soft coloured circle covering the area (not a pin, so it never reads as a person's spot).
       L.circle(center, {
         radius,
-        color: selected ? "#1A1A1A" : "#FFFFFF",
-        weight: selected ? 3 : 2,
+        color,
+        weight: selected ? 3.5 : 1.5,
+        opacity: selected ? 1 : 0.7,
         fillColor: color,
-        fillOpacity: selected ? 0.6 : 0.42,
+        fillOpacity: selected ? 0.38 : 0.24,
       })
         .on("click", pick)
         .addTo(layer);
 
-      // Small label in the middle with the area's estimated average (+ "You" on the viewer's own area).
-      L.marker(center, { icon: pill(L, `${a.averageKgPerPerson} kg${isMine ? YOU_CHIP : ""}`, color), keyboard: false })
+      // Label in the middle with the area's estimated average (+ "You" under it on the viewer's own area).
+      const value = `${dot(color)}<b style="font-weight:800">${a.averageKgPerPerson}</b>&nbsp;kg`;
+      L.marker(center, { icon: pill(L, value, { below: isMine ? YOU_CHIP : "", selected }), keyboard: false })
         .on("click", pick)
         .addTo(layer);
     }
@@ -156,7 +164,7 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
       })
         .on("click", select(myKey))
         .addTo(layer);
-      L.marker(center, { icon: pill(L, "Your area", "#2E7D32", "#2E7D32"), keyboard: false })
+      L.marker(center, { icon: pill(L, `${dot("#2E7D32")}Your area`, { selected }), keyboard: false })
         .on("click", select(myKey))
         .addTo(layer);
     }
@@ -197,18 +205,44 @@ function fitAll(map: Leaflet.Map, bounds: Leaflet.LatLngBounds, animate = false)
   });
 }
 
-/** Small "You" tag shown inside the label of the viewer's own area. */
-const YOU_CHIP =
-  '<span style="margin-left:6px;background:#2E7D32;color:#fff;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700">You</span>';
+let workerUrl: string | null = null;
 
-/** A white rounded label centred on a point (used for "8.3 kg" and "Your area"). */
-function pill(L: typeof Leaflet, html: string, border: string, text = "#1A1A1A") {
+/** Vector background (sharp at any zoom, no tile seams); plain OpenStreetMap tiles if it can't be used. */
+async function addBackground(L: typeof Leaflet, map: Leaflet.Map, isRemoved: () => boolean) {
+  try {
+    const style = await loadMapStyle();
+    if (isRemoved()) return;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const maplibre = require("maplibre-gl") as typeof Maplibre;
+    // MapLibre's own worker, untouched by the bundler (see scripts/make-map-worker.js).
+    workerUrl ??= URL.createObjectURL(new Blob([workerCode], { type: "text/javascript" }));
+    maplibre.setWorkerUrl(workerUrl);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { maplibreGL } = require("@maplibre/maplibre-gl-leaflet") as typeof MaplibreLeaflet;
+    maplibreGL({ style, interactive: false }).addTo(map);
+  } catch {
+    if (isRemoved()) return;
+    const base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 15 }).addTo(map);
+    base.getContainer()!.style.filter = "grayscale(0.75) brightness(1.04) contrast(0.92)";
+  }
+}
+
+/** Small "You" tag shown under the label of the viewer's own area. */
+const YOU_CHIP =
+  '<span style="margin-top:3px;background:#2E7D32;color:#fff;border-radius:999px;padding:1px 8px;font:700 10px -apple-system,system-ui,sans-serif">You</span>';
+
+/** Colour dot inside a label, matching the legend. */
+const dot = (color: string) =>
+  `<span style="width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;flex:none"></span>`;
+
+/** A white rounded label centred on a point ("8.3 kg", "Your area"), with an optional tag under it. */
+function pill(L: typeof Leaflet, html: string, { below = "", selected = false }: { below?: string; selected?: boolean }) {
   return L.divIcon({
     className: "",
     iconSize: [0, 0],
-    html: `<div style="transform:translate(-50%,-50%);display:inline-flex;align-items:center;white-space:nowrap;
-      background:#fff;color:${text};border:1.5px solid ${border};border-radius:999px;
-      padding:3px 9px;font:600 12px -apple-system,system-ui,sans-serif;
-      box-shadow:0 1px 4px rgba(0,0,0,.18)">${html}</div>`,
+    html: `<div style="position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center">
+      <div style="display:flex;align-items:center;white-space:nowrap;background:${selected ? "#1A1A1A" : "#fff"};
+        color:${selected ? "#fff" : "#1A1A1A"};border-radius:999px;padding:5px 10px;
+        font:500 12px/1 -apple-system,system-ui,sans-serif;box-shadow:0 2px 8px rgba(16,32,16,.18)">${html}</div>${below}</div>`,
   });
 }
