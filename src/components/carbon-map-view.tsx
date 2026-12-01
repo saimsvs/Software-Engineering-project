@@ -74,6 +74,9 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
       zoomControl: false,
       attributionControl: false,
       zoomSnap: 0.25,
+      maxBounds: WORLD, // go anywhere, but not past the edge into a second, empty copy of the world
+      maxBoundsViscosity: 1, // a firm edge instead of bouncing back
+      inertiaMaxSpeed: 800, // a quick flick glides a little instead of flying across the world
       maxZoom: 15, // past this the ~11 km areas stop being useful
     }).setView(DEFAULT_CENTER, 10);
     let removed = false;
@@ -84,6 +87,11 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
     mapRef.current = map;
     // The container can get its size after mount (tabs, web view): re-measure.
     const t = setTimeout(() => map.invalidateSize(), 200);
+    // Far out, neighbouring labels would pile up, so they shrink to coloured dots.
+    const updateLabels = () => map.getContainer().classList.toggle("cm-far", map.getZoom() < LABEL_ZOOM);
+    map.on("zoomend", updateLabels);
+    limitZoom(map);
+    map.on("resize", () => limitZoom(map));
     setReady(true);
     return () => {
       removed = true;
@@ -139,7 +147,7 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
         .addTo(layer);
 
       // Label in the middle with the area's estimated average (+ "You" under it on the viewer's own area).
-      const value = `${dot(color)}<b style="font-weight:800">${a.averageKgPerPerson}</b>&nbsp;kg`;
+      const value = `${dot(color)}<b style="font-weight:800">${a.averageKgPerPerson}</b><span class="cm-text">&nbsp;kg</span>`;
       L.marker(center, { icon: pill(L, value, { below: isMine ? YOU_CHIP : "", selected }), keyboard: false })
         .on("click", pick)
         .addTo(layer);
@@ -164,7 +172,7 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
       })
         .on("click", select(myKey))
         .addTo(layer);
-      L.marker(center, { icon: pill(L, `${dot("#2E7D32")}Your area`, { selected }), keyboard: false })
+      L.marker(center, { icon: pill(L, `${dot("#2E7D32")}<span class="cm-text">Your area</span>`, { selected }), keyboard: false })
         .on("click", select(myKey))
         .addTo(layer);
     }
@@ -192,7 +200,12 @@ export default function CarbonMapView({ areas, areaStep, selectedKey, onSelect, 
 
   // zIndex 0 keeps Leaflet's own layers (z-index 400+) inside this box, so the
   // legend and area cards drawn on top of the map stay visible on web.
-  return <div ref={containerRef} style={{ position: "absolute", inset: 0, zIndex: 0, background: "#E8EEE8" }} />;
+  return (
+    <>
+      <style>{FAR_CSS}</style>
+      <div ref={containerRef} style={{ position: "absolute", inset: 0, zIndex: 0, background: "#E8EEE8" }} />
+    </>
+  );
 }
 
 /** Zoom so every area is visible, leaving room for the floating top card and bottom panel. */
@@ -227,22 +240,46 @@ async function addBackground(L: typeof Leaflet, map: Leaflet.Map, isRemoved: () 
   }
 }
 
+/** Zoomed far out: show only each label's coloured dot (with a white ring). */
+const FAR_CSS = `
+.cm-far .cm-below { display: none !important; }
+.cm-far .cm-label { font-size: 0 !important; padding: 2px !important; }
+.cm-far .cm-label b, .cm-far .cm-text { display: none; }
+.cm-far .cm-dot { margin-right: 0 !important; width: 10px !important; height: 10px !important; }
+`;
+
+/** From this zoom in, neighbouring areas are far enough apart to fit their labels. */
+const LABEL_ZOOM = 10;
+/** The whole map of the world, edge to edge. */
+const WORLD: Leaflet.LatLngBoundsLiteral = [
+  [-85.05, -180],
+  [85.05, 180],
+];
+
+/** Zoom out until the world just fills the screen, and no further (past that it's empty space). */
+function limitZoom(map: Leaflet.Map) {
+  const { x, y } = map.getSize();
+  if (!x || !y) return; // not on screen yet
+  // The world is 256 px wide and tall at zoom 0 and doubles with every zoom level.
+  map.setMinZoom(Math.ceil(Math.log2(Math.max(x, y) / 256) * 4) / 4);
+}
+
 /** Small "You" tag shown under the label of the viewer's own area. */
 const YOU_CHIP =
   '<span style="margin-top:3px;background:#2E7D32;color:#fff;border-radius:999px;padding:1px 8px;font:700 10px -apple-system,system-ui,sans-serif">You</span>';
 
 /** Colour dot inside a label, matching the legend. */
 const dot = (color: string) =>
-  `<span style="width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;flex:none"></span>`;
+  `<span class="cm-dot" style="width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;flex:none"></span>`;
 
 /** A white rounded label centred on a point ("8.3 kg", "Your area"), with an optional tag under it. */
 function pill(L: typeof Leaflet, html: string, { below = "", selected = false }: { below?: string; selected?: boolean }) {
   return L.divIcon({
     className: "",
     iconSize: [0, 0],
-    html: `<div style="position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center">
-      <div style="display:flex;align-items:center;white-space:nowrap;background:${selected ? "#1A1A1A" : "#fff"};
+    html: `<div class="cm-pill" style="position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center">
+      <div class="cm-label" style="display:flex;align-items:center;white-space:nowrap;background:${selected ? "#1A1A1A" : "#fff"};
         color:${selected ? "#fff" : "#1A1A1A"};border-radius:999px;padding:5px 10px;
-        font:500 12px/1 -apple-system,system-ui,sans-serif;box-shadow:0 2px 8px rgba(16,32,16,.18)">${html}</div>${below}</div>`,
+        font:500 12px/1 -apple-system,system-ui,sans-serif;box-shadow:0 2px 8px rgba(16,32,16,.18)">${html}</div><span class="cm-below" style="display:flex">${below}</span></div>`,
   });
 }
