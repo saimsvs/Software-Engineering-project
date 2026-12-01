@@ -355,3 +355,176 @@ challengeForumRouter.delete("/:id/join", requireParticipant, async (req, res) =>
   if (count === 0) return res.status(404).json({ message: "You haven't joined this challenge" });
   res.json({ message: "You left the challenge" });
 });
+
+// US27 — organizer forum moderation.
+// Organizers can read and remove posts ONLY from challenges they own.
+async function requireOrganizerModerator(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (req.userRole !== "organizer") {
+    res.status(403).json({ message: "Organizer access required" });
+    return;
+  }
+
+  const organizer = await prisma.organizer.findUnique({
+    where: { organizerId: req.userId! },
+  });
+  if (!organizer) {
+    res.status(403).json({ message: "Organizer account not found" });
+    return;
+  }
+
+  const challenge = await prisma.challenge.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, organizerId: true },
+  });
+
+  if (!challenge) {
+    res.status(404).json({ message: "Challenge not found" });
+    return;
+  }
+  next();
+}
+
+challengeForumRouter.get(
+  "/:id/moderation/posts",
+  requireOrganizerModerator,
+  async (req, res) => {
+    const challengeId = String(req.params.id);
+
+    const posts = (await prisma.challengePost.findMany({
+      where: { challengeId },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        challengeId: true,
+        authorId: true,
+        content: true,
+        createdAt: true,
+      },
+    })) as ChallengePostRow[];
+
+    const authorIds = [...new Set(posts.map((p) => p.authorId))];
+    const authors = authorIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: authorIds } },
+          select: PUBLIC_USER,
+        })
+      : [];
+
+    const authorById = new Map(authors.map((a) => [a.id, a]));
+
+    res.json({
+      posts: posts.map((post) => ({
+        id: post.id,
+        challengeId: post.challengeId,
+        content: post.content,
+        createdAt: post.createdAt.toISOString(),
+        author: authorById.has(post.authorId)
+          ? {
+              id: authorById.get(post.authorId)!.id,
+              name: authorById.get(post.authorId)!.name,
+              username: authorById.get(post.authorId)!.username,
+            }
+          : null,
+      })),
+    });
+  }
+);
+
+challengeForumRouter.delete(
+  "/:id/moderation/posts/:postId",
+  requireOrganizerModerator,
+  async (req, res) => {
+    const result = await prisma.challengePost.deleteMany({
+      where: {
+        id: String(req.params.postId),
+        challengeId: String(req.params.id),
+      },
+    });
+
+    if (result.count === 0) {
+      res.status(404).json({ message: "Post not found in this challenge" });
+      return;
+    }
+
+    res.json({ message: "Post removed by organizer" });
+  }
+);
+
+// US27 — organizer challenge listing.
+// Return only challenges belonging to the authenticated organizer.
+challengeForumRouter.get("/organizer/mine", async (req, res) => {
+  if (req.userRole !== "organizer") {
+    return res.status(403).json({ message: "Organizer access required" });
+  }
+
+  const organizer = await prisma.organizer.findUnique({
+    where: { organizerId: req.userId! },
+  });
+  if (!organizer) {
+    return res.status(403).json({ message: "Organizer account not found" });
+  }
+
+  const challenges = await prisma.challenge.findMany({
+    where: {},
+    orderBy: { createdAt: "desc" },
+    select: { id: true, name: true },
+  });
+
+  return res.json({ challenges });
+});
+
+// US27 — shared organizer member moderation.
+challengeForumRouter.get(
+  "/:id/moderation/members",
+  requireOrganizerModerator,
+  async (req, res) => {
+    const challengeId = String(req.params.id);
+    const memberships = await prisma.challengeParticipant.findMany({
+      where: { challengeId },
+      orderBy: { joinedAt: "desc" },
+      select: { userId: true, joinedAt: true, isPublic: true },
+    });
+
+    const ids = memberships.map((m) => m.userId);
+    const users = ids.length
+      ? await prisma.user.findMany({
+          where: { id: { in: ids } },
+          select: PUBLIC_USER,
+        })
+      : [];
+    const byId = new Map(users.map((u) => [u.id, u]));
+
+    res.json({
+      members: memberships.map((m) => ({
+        userId: m.userId,
+        name: byId.get(m.userId)?.name ?? "Unknown participant",
+        username: byId.get(m.userId)?.username ?? "",
+        joinedAt: m.joinedAt.toISOString(),
+        isPublic: m.isPublic,
+      })),
+    });
+  }
+);
+
+challengeForumRouter.delete(
+  "/:id/moderation/members/:userId",
+  requireOrganizerModerator,
+  async (req, res) => {
+    const challengeId = String(req.params.id);
+    const userId = String(req.params.userId);
+
+    const result = await prisma.challengeParticipant.deleteMany({
+      where: { challengeId, userId },
+    });
+
+    if (result.count === 0) {
+      return res.status(404).json({ message: "Member not found" });
+    }
+
+    return res.json({ message: "Participant removed from challenge" });
+  }
+);
