@@ -10,6 +10,7 @@ import {
   challengeProgress,
   type ActivityForProgress,
 } from "../services/challengeProgress.js";
+import { finalScoreFor } from "../services/challengeLeaderboard.js";
 
 import {
   Router,
@@ -317,9 +318,13 @@ router.get("/mine", requireUser, async (req, res) => {
       })) as ActivityForProgress[]
     : [];
 
-  const joined = memberships.flatMap((membership) => {
+  const joined = (await Promise.all(memberships.map(async (membership) => {
     const challenge = challengeById.get(membership.challengeId);
     if (!challenge) return [];
+    const progress = challengeProgress(challenge, activities);
+    // Ended challenges use the saved final result, same as the leaderboard.
+    const final =
+      progress.status === "completed" ? await finalScoreFor(challenge, req.userId!) : null;
     return [{
       id: challenge.id,
       name: challenge.name,
@@ -328,9 +333,10 @@ router.get("/mine", requireUser, async (req, res) => {
       endDate: challenge.endDate.toISOString(),
       joinedAt: membership.joinedAt.toISOString(),
       isPublic: membership.isPublic,
-      ...challengeProgress(challenge, activities),
+      ...progress,
+      ...final,
     }];
-  });
+  }))).flat();
 
   return res.json({ challenges: joined });
 });

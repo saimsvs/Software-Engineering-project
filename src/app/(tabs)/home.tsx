@@ -6,6 +6,7 @@ import { onSync } from "@/services/offlineSync";
 import { PendingOperation } from "@/types/offline";
 import { cacheActivities, getCachedActivities } from "@/utils/activityCache";
 import { apiFetch } from "@/utils/api";
+import { progressLine, shortDate } from "@/utils/challengeDisplay";
 import { dequeue, getQueue } from "@/utils/offlineQueue";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -70,7 +71,23 @@ type JoinedChallenge = {
   unit: string;
   percent: number;
   achieved: boolean;
+  direction?: "at_least" | "at_most";
+  startDate: string;
 };
+
+/** Progress text under a challenge's bar, e.g. "60% · 12 km to go". */
+function challengeLine(c: JoinedChallenge): string {
+  if (c.status === "upcoming") return `Starts ${shortDate(c.startDate)}`;
+  const direction = c.direction ?? "at_least";
+  const line = progressLine(c, direction, c.status === "completed");
+  // A percentage of a limit isn't "progress", so "at most" shows only the text.
+  return direction === "at_most" ? line : `${c.percent}% · ${line}`;
+}
+
+/** True once an "at most" challenge has gone past its limit. */
+function isOverLimit(c: JoinedChallenge): boolean {
+  return c.direction === "at_most" && !c.achieved;
+}
 
 function sameDay(a: Date, b: Date): boolean {
   return (
@@ -413,7 +430,7 @@ const onEdit=(item: RecentItem)=>{
           <View style={styles.challengeCard}>
             <Ionicons name="trophy-outline" size={20} color={GREEN} />
             <Text style={styles.challengeEmpty}>
-              You haven't joined a challenge yet. Find one in Community.
+              You haven&apos;t joined a challenge yet. Find one in Community.
             </Text>
           </View>
         ) : (
@@ -443,18 +460,20 @@ const onEdit=(item: RecentItem)=>{
                   <View
                     style={[
                       styles.progressFill,
+                      isOverLimit(challenge) && styles.progressOver,
                       { width: `${Math.min(100, Math.max(0, challenge.percent))}%` },
                     ]}
                   />
                 </View>
                 <Text style={styles.progressText}>
-                  {challenge.current}/{challenge.target} {challenge.unit}
+                  {challenge.current}
+                  {challenge.direction === "at_most" ? " / max " : "/"}
+                  {challenge.target} {challenge.unit}
                 </Text>
               </View>
               <View style={styles.challengeFooter}>
-                <Text style={styles.progressText}>
-                  {challenge.percent}% complete
-                  {challenge.achieved ? " · Target met" : ""}
+                <Text style={[styles.progressText, isOverLimit(challenge) && styles.overText]}>
+                  {challengeLine(challenge)}
                 </Text>
                 <Ionicons name="chevron-forward" size={16} color={GRAY} />
               </View>
@@ -626,6 +645,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   progressFill: { height: "100%", borderRadius: 4, backgroundColor: GREEN },
+  progressOver: { backgroundColor: "#C62828" },
+  overText: { color: "#C62828" },
   progressText: { fontSize: 12, color: GRAY },
   challengeFooter: {
     flexDirection: "row",

@@ -194,6 +194,35 @@ describe("LEADERBOARD", () => {
     expect((await board(carol.id, ended.id)).body.leaderboard.me).toMatchObject({ rank: 1, current: 30, outOf: 3 });
   });
 
+  it("LB-008 Home shows the same frozen result as the leaderboard, for everyone", async () => {
+    const ended = fakePrisma.seed.challenge({
+      name: "Frozen",
+      targetValue: 20,
+      targetUnit: "km",
+      startDate: new Date(Date.now() - 10 * DAY),
+      endDate: new Date(Date.now() - 2 * DAY),
+      activityRules: { activityIds: ["cycle"] },
+    });
+    join(ended.id, alice.id, true);
+    join(ended.id, bob.id, true);
+    cycle(alice.id, 18, new Date(Date.now() - 5 * DAY));
+    cycle(bob.id, 9, new Date(Date.now() - 5 * DAY));
+    const home = async (id: string) =>
+      (await request(app).get("/api/challenges/mine").set({ Authorization: `Bearer ${tokenFor(id)}` })).body
+        .challenges[0];
+
+    // Opening Home first freezes everyone, not just the person looking.
+    expect(await home(alice.id)).toMatchObject({ status: "completed", current: 18, percent: 90 });
+    expect(fakePrisma._challengeResults()).toHaveLength(2);
+
+    cycle(alice.id, 50, new Date(Date.now() - 4 * DAY));
+    cycle(bob.id, 50, new Date(Date.now() - 4 * DAY));
+    expect(await home(alice.id)).toMatchObject({ current: 18, achieved: false });
+    expect(await home(bob.id)).toMatchObject({ current: 9, achieved: false });
+    const lb = (await board(bob.id, ended.id)).body.leaderboard;
+    expect(lb.entries.map((e: any) => e.current)).toEqual([18, 9]);
+  });
+
   it("LB-006 you can't leave once results are final, but can while it runs", async () => {
     const ended = fakePrisma.seed.challenge({
       name: "Ended",
