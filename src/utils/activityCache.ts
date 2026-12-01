@@ -31,6 +31,15 @@ export async function cacheActivities(
   }
 }
 
+/** Forget the saved activities, so the next account on this phone never sees them. */
+export async function clearActivityCache(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(CACHE_KEY);
+  } catch (error) {
+    console.error("Error clearing activity cache:", error);
+  }
+}
+
 export async function getCachedActivities(): Promise<CachedActivity[]> {
   try {
     const raw = await AsyncStorage.getItem(CACHE_KEY);

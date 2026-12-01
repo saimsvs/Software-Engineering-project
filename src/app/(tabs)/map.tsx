@@ -15,7 +15,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
  * the top holds the title and colour key; one floating panel at the bottom
  * (just above the tab bar) shows either a summary, the tapped area's details,
  * or the empty state. The ⓘ button opens "How this map works", which also
- * carries the OpenStreetMap credit.
+ * carries the map credits (required by the map licence).
  */
 
 type MapData = { windowDays: number; minPeoplePerArea: number; areaStep: number; areas: MapArea[] };
@@ -135,7 +135,7 @@ export default function MapScreen() {
             icon="calculator-outline"
             text={`Values are estimated CO₂e from activities logged in the last ${data.windowDays} days.`}
           />
-          <Text style={s.credit}>Map data © OpenStreetMap contributors</Text>
+          <Text style={s.credit}>OpenFreeMap © OpenMapTiles · Data from OpenStreetMap</Text>
         </View>
       )}
 
