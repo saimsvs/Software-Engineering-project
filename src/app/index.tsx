@@ -1,6 +1,5 @@
 import { Logo } from "@/components/logo";
-import { apiFetch } from "@/utils/api";
-import { getToken, clearToken } from "@/utils/storage";
+import { hasSavedSession, verifySessionInBackground } from "@/utils/session";
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
@@ -11,24 +10,13 @@ export default function Index() {
   const [state, setState] = useState<AuthState>("checking");
 
   useEffect(() => {
-    (async () => {
-      try {
-        const token = await getToken();
-        if (!token) {
-          setState("loggedOut");
-          return;
-        }
-        const res = await apiFetch("/api/auth/me");
-        if (res.ok) {
-          setState("loggedIn");
-        } else {
-          await clearToken();
-          setState("loggedOut");
-        }
-      } catch {
-        setState("loggedOut");
-      }
-    })();
+    // Decided from the phone alone, so opening never waits for the server.
+    hasSavedSession()
+      .then((signedIn) => {
+        setState(signedIn ? "loggedIn" : "loggedOut");
+        if (signedIn) verifySessionInBackground();
+      })
+      .catch(() => setState("loggedOut"));
   }, []);
 
   if (state === "checking") {
