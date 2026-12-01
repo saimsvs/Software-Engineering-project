@@ -22,10 +22,15 @@ function matchesValue(value: any, condition: any): boolean {
         : haystack.includes(needle);
     }
     if ("equals" in condition) return value === condition.equals;
-    if ("gte" in condition) return value >= condition.gte;
-    if ("lte" in condition) return value <= condition.lte;
-    if ("gt" in condition) return value > condition.gt;
-    if ("lt" in condition) return value < condition.lt;
+    if ("gte" in condition || "lte" in condition || "gt" in condition || "lt" in condition) {
+      // A range like { gte, lte } must satisfy every bound it lists.
+      return (
+        (!("gte" in condition) || value >= condition.gte) &&
+        (!("lte" in condition) || value <= condition.lte) &&
+        (!("gt" in condition) || value > condition.gt) &&
+        (!("lt" in condition) || value < condition.lt)
+      );
+    }
   }
   return value === condition;
 }
@@ -81,6 +86,7 @@ export function createFakePrisma() {
   let challenges: Row[] = [];
   let challengeParticipants: Row[] = [];
   let challengePosts: Row[] = [];
+  let challengeResults: Row[] = [];
 
   const nextId = (prefix: string) => `${prefix}_${++seq}`;
   // Monotonic timestamps keep "order by createdAt" deterministic in tests.
@@ -367,6 +373,26 @@ export function createFakePrisma() {
     },
   };
 
+  const challengeResult = {
+    findMany: async ({ where }: any = {}) =>
+      challengeResults.filter((r) => matches(r, where)).map((row) => ({ ...row })),
+    createMany: async ({ data, skipDuplicates }: any) => {
+      let count = 0;
+      for (const item of data as Row[]) {
+        const exists = challengeResults.some(
+          (r) => r.challengeId === item.challengeId && r.userId === item.userId
+        );
+        if (exists) {
+          if (skipDuplicates) continue;
+          throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+        }
+        challengeResults.push({ id: nextId("result"), finalizedAt: now(), ...item });
+        count++;
+      }
+      return { count };
+    },
+  };
+
   return {
     user,
     emailVerificationCode,
@@ -379,6 +405,7 @@ export function createFakePrisma() {
     challenge,
     challengeParticipant,
     challengePost,
+    challengeResult,
     // The privacy route turns sharing off in a transaction (upsert + cleanup).
     $transaction: async (operations: Promise<any>[]) => Promise.all(operations),
 
@@ -395,6 +422,7 @@ export function createFakePrisma() {
       challenges = [];
       challengeParticipants = [];
       challengePosts = [];
+      challengeResults = [];
     },
 
     seed: {
@@ -514,5 +542,6 @@ export function createFakePrisma() {
     _challenges: () => challenges,
     _challengeParticipants: () => challengeParticipants,
     _challengePosts: () => challengePosts,
+    _challengeResults: () => challengeResults,
   };
 }
