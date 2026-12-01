@@ -118,6 +118,20 @@ async function finalScores(challenge: LeaderboardChallenge, memberUserIds: strin
   return { scores, finalizedAt };
 }
 
+/**
+ * One user's final score in an ended challenge, for the Home list. Freezes
+ * every participant's score on first use, so Home and the leaderboard always
+ * show the same saved result.
+ */
+export async function finalScoreFor(challenge: LeaderboardChallenge, userId: string) {
+  const members = await prisma.challengeParticipant.findMany({
+    where: { challengeId: challenge.id },
+    select: { userId: true },
+  });
+  const { scores } = await finalScores(challenge, members.map((m) => m.userId));
+  return scores.get(userId) ?? null;
+}
+
 /** Sort best-first and give equal scores the same rank (1, 2, 2, 4). */
 function rank<T extends { current: number; name: string }>(rows: T[], direction: "at_least" | "at_most") {
   const better = (a: T, b: T) => (direction === "at_most" ? a.current - b.current : b.current - a.current);
