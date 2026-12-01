@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { requireAuth, requireRegularUser } from "../middleware/auth.js";
 import { connectionsFor, otherUserId, relationship, PUBLIC_USER } from "./social.js";
-import { challengeProgress, challengeStatus, type ActivityForProgress } from "../services/challengeProgress.js";
+import { challengeStatus } from "../services/challengeProgress.js";
+import { buildLeaderboard } from "../services/challengeLeaderboard.js";
 
 /**
  * The challenge forum is built from memberships the participants chose to
@@ -128,32 +129,15 @@ challengeForumRouter.get("/:id/forum", requireParticipant, async (req, res) => {
   const participantIds = publicMemberships.map((m) => m.userId);
   const joinedAtById = new Map(publicMemberships.map((m) => [m.userId, m.joinedAt]));
 
-  // The leaderboard includes your own row only if you chose to share it.
-  const leaderUserIds = [...participantIds];
-  if (mine && (mine as Participation).isPublic) leaderUserIds.push(meId);
-
-  const rules = challenge.activityRules as { activityIds?: unknown } | null;
-  const activityIds = Array.isArray(rules?.activityIds)
-    ? rules.activityIds.filter((id): id is string => typeof id === "string")
-    : [];
-
-  const [users, leaderUsers, goals, activities, posts] = await Promise.all([
+  const [users, leaderboard, goals, posts] = await Promise.all([
     participantIds.length > 0
       ? prisma.user.findMany({ where: { id: { in: participantIds } }, select: PUBLIC_USER })
       : [],
-    leaderUserIds.length > 0
-      ? prisma.user.findMany({ where: { id: { in: leaderUserIds } }, select: PUBLIC_USER })
-      : [],
+    buildLeaderboard(challenge, meId),
     participantIds.length > 0
       ? prisma.goal.findMany({
           where: { userId: { in: participantIds }, isPublic: true },
           orderBy: { createdAt: "desc" },
-        })
-      : [],
-    leaderUserIds.length > 0 && activityIds.length > 0
-      ? prisma.activityLog.findMany({
-          where: { userId: { in: leaderUserIds }, activityId: { in: activityIds } },
-          select: { userId: true, activityId: true, unit: true, distance: true, createdAt: true },
         })
       : [],
     prisma.challengePost.findMany({
@@ -194,23 +178,6 @@ challengeForumRouter.get("/:id/forum", requireParticipant, async (req, res) => {
     connections.map((connection) => [otherUserId(connection, meId), connection])
   );
 
-  const activitiesByUser = new Map<string, ActivityForProgress[]>();
-  for (const activity of activities as (ActivityForProgress & { userId: string })[]) {
-    const list = activitiesByUser.get(activity.userId) ?? [];
-    list.push(activity);
-    activitiesByUser.set(activity.userId, list);
-  }
-
-  const leaderboard = leaderUsers
-    .map((user) => ({
-      userId: user.id,
-      name: user.name,
-      username: user.username,
-      ...challengeProgress(challenge, activitiesByUser.get(user.id) ?? []),
-    }))
-    .sort((a, b) => b.current - a.current || a.name.localeCompare(b.name))
-    .map((entry, index) => ({ ...entry, rank: index + 1 }));
-
   res.json({
     challenge: {
       ...challenge,
@@ -227,9 +194,31 @@ challengeForumRouter.get("/:id/forum", requireParticipant, async (req, res) => {
       goals: goalsByUser.get(user.id) ?? [],
       ...relationship(connectionsByUser.get(user.id), meId),
     })),
-    leaderboard,
+    // `leaderboard` stays a plain list of rows for older app builds; the rest
+    // of the details (your position, final results) are in `standings`.
+    leaderboard: leaderboard.entries,
+    standings: leaderboard,
     posts: visiblePosts,
   });
+});
+
+// GET /api/challenges/:id/leaderboard — participants only. Live while the
+// challenge runs, frozen once it ends. See services/challengeLeaderboard.ts.
+challengeForumRouter.get("/:id/leaderboard", requireParticipant, async (req, res) => {
+  const challenge = await prisma.challenge.findUnique({
+    where: { id: String(req.params.id) },
+    select: {
+      id: true,
+      targetValue: true,
+      targetUnit: true,
+      targetDirection: true,
+      activityRules: true,
+      startDate: true,
+      endDate: true,
+    },
+  });
+  if (!challenge) return res.status(404).json({ message: "Challenge not found" });
+  res.json({ leaderboard: await buildLeaderboard(challenge, req.userId!) });
 });
 
 // Posts are readable and writable only by challenge participants.
@@ -351,6 +340,15 @@ challengeForumRouter.patch("/:id/participation", requireParticipant, async (req,
 });
 
 challengeForumRouter.delete("/:id/join", requireParticipant, async (req, res) => {
+  // After the end date the results are final, so the membership stays too —
+  // otherwise leaving would quietly rewrite the finished leaderboard.
+  const challenge = await prisma.challenge.findUnique({
+    where: { id: String(req.params.id) },
+    select: { startDate: true, endDate: true },
+  });
+  if (challenge && challengeStatus(challenge) === "completed") {
+    return res.status(409).json({ message: "This challenge has ended, so its results are final" });
+  }
   const { count } = await prisma.challengeParticipant.deleteMany({
     where: { challengeId: String(req.params.id), userId: req.userId! },
   });

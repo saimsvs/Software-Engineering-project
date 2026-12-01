@@ -3,6 +3,7 @@ import { UI, cardShadow } from "@/constants/ui";
 import {
   durationText,
   rulesText,
+  shortDate,
   statusLabel,
   targetText,
 } from "@/utils/challengeDisplay";
@@ -47,6 +48,19 @@ type LeaderboardRow = {
   unit: string;
   percent: number;
   achieved: boolean;
+  isMe?: boolean;
+};
+
+type Standings = {
+  status: "upcoming" | "active" | "completed";
+  final: boolean;
+  finalizedAt: string | null;
+  direction: "at_least" | "at_most";
+  target: number;
+  unit: string;
+  entries: LeaderboardRow[];
+  me: (LeaderboardRow & { isPublic: boolean; outOf: number }) | null;
+  privateCount: number;
 };
 
 type SharedGoal = {
@@ -89,10 +103,25 @@ type Forum = {
   me: MyParticipation | null;
   participants: Participant[];
   leaderboard: LeaderboardRow[];
+  /** Missing on servers older than the leaderboard update. */
+  standings?: Standings;
   posts: ForumPost[];
 };
 
 const RED = "#C62828";
+const MEDALS = ["#E0A800", "#9AA4AE", "#B87333"]; // gold, silver, bronze
+
+/** One line on how a row is doing, worded for "at least" vs "at most" targets. */
+function progressLine(row: LeaderboardRow, direction: "at_least" | "at_most", final = false): string {
+  if (direction === "at_most") {
+    if (!row.achieved) return `Over the limit by ${fmt(row.current - row.target)} ${row.unit}`;
+    if (final) return "Stayed within the limit";
+    return `${fmt(Math.max(0, row.target - row.current))} ${row.unit} left before the limit`;
+  }
+  if (row.achieved) return "Target met";
+  const gap = `${fmt(Math.max(0, row.target - row.current))} ${row.unit}`;
+  return final ? `Finished ${gap} short of the target` : `${gap} to go`;
+}
 
 function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
@@ -100,10 +129,6 @@ function fmt(n: number): string {
 
 function initials(name: string): string {
   return name.trim().charAt(0).toUpperCase() || "?";
-}
-
-function day(value: string): string {
-  return value.slice(0, 10);
 }
 
 function postTime(value: string): string {
@@ -295,6 +320,25 @@ export default function ChallengeForumScreen() {
   };
   const shownChallenge = details ?? forum?.challenge ?? null;
   const completed = shownChallenge?.status === "completed";
+  const standings = forum?.standings;
+  const direction = standings?.direction ?? (shownChallenge?.targetDirection === "at_most" ? "at_most" : "at_least");
+  const leaderRows = standings?.entries ?? forum?.leaderboard ?? [];
+
+  const toggleShare = () => {
+    const isPublic = forum?.me?.isPublic ?? false;
+    run(
+      "share",
+      () =>
+        apiFetch(`/api/challenges/${challengeId}/participation`, {
+          method: "PATCH",
+          body: JSON.stringify({ isPublic: !isPublic }),
+        }),
+      "Couldn't change your visibility.",
+      isPublic
+        ? "You're private again. Only you can see your position."
+        : "You're now on the public leaderboard."
+    );
+  };
 
   return (
     <SafeAreaView style={s.safe} edges={["bottom"]}>
@@ -326,7 +370,6 @@ export default function ChallengeForumScreen() {
 
         {shownChallenge && !loading && (
           <>
-            <Text style={s.sectionTitle}>Challenge details</Text>
             <View style={s.card}>
               <View style={s.challengeTop}>
                 <Ionicons name="trophy-outline" size={22} color={UI.green} />
@@ -380,9 +423,15 @@ export default function ChallengeForumScreen() {
                     disabled={busyId === "join"}
                     onPress={() => join(true)}
                   >
-                    <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
+                    <Text style={[s.btnText, s.btnFilledText]}>
+                      {busyId === "join" ? "Joining…" : "Join & share"}
+                    </Text>
                   </TouchableOpacity>
                 </View>
+                <Text style={s.note}>
+                  Sharing puts you on the public leaderboard. If you join privately, only you see your
+                  position.
+                </Text>
               </>
             )}
           </View>
@@ -390,106 +439,90 @@ export default function ChallengeForumScreen() {
 
         {forum && !loading && (
           <>
-            <Text style={s.sectionTitle}>Leaderboard</Text>
-            {forum.leaderboard.length === 0 ? (
+            {standings?.me && (
+              <>
+                <Text style={s.sectionTitle}>Your standing</Text>
+                <MyStanding
+                  me={standings.me}
+                  standings={standings}
+                  busy={busyId === "share" || busyId === "join"}
+                  onToggleShare={toggleShare}
+                  onLeave={leave}
+                />
+              </>
+            )}
+
+            <View style={s.sectionRow}>
+              <Text style={s.sectionTitle}>Leaderboard</Text>
+              {!!standings && (
+                <View style={[s.liveTag, standings.final && s.finalTag]}>
+                  <Ionicons
+                    name={standings.final ? "lock-closed" : "pulse"}
+                    size={11}
+                    color={standings.final ? UI.muted : UI.greenDark}
+                  />
+                  <Text style={[s.liveTagText, standings.final && s.finalTagText]}>
+                    {standings.final ? "Final results" : standings.status === "upcoming" ? "Not started" : "Live"}
+                  </Text>
+                </View>
+              )}
+            </View>
+            {leaderRows.length === 0 ? (
               <View style={s.card}>
                 <Text style={s.muted}>
                   No public progress to show yet. Shared participants will appear here.
                 </Text>
               </View>
             ) : (
-              forum.leaderboard.map((row) => (
-                <View key={row.userId} style={[s.card, s.leaderRow]}>
-                  <View style={s.rankBox}>
-                    <Text style={s.rankText}>{row.rank}</Text>
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <View style={s.rowBetween}>
-                      <Text style={s.personName} numberOfLines={1}>
-                        {row.name}
-                      </Text>
-                      <Text style={s.progressText}>
-                        {fmt(row.current)}/{fmt(row.target)} {row.unit}
-                      </Text>
-                    </View>
-                    <View style={s.progressTrack}>
-                      <View
-                        style={[
-                          s.progressFill,
-                          { width: `${Math.min(100, Math.max(0, row.percent))}%` },
-                        ]}
-                      />
-                    </View>
-                    <Text style={s.muted}>{row.percent}% complete{row.achieved ? " · Target met" : ""}</Text>
-                  </View>
-                </View>
-              ))
+              <View style={[s.card, s.boardCard]}>
+                {leaderRows.map((row, index) => (
+                  <LeaderRow
+                    key={row.userId}
+                    row={row}
+                    direction={direction}
+                    first={index === 0}
+                    onPress={
+                      row.isMe
+                        ? undefined
+                        : () => router.push({ pathname: "/user/[id]", params: { id: row.userId } })
+                    }
+                  />
+                ))}
+              </View>
             )}
+            <Text style={s.boardNote}>
+              {standings?.final
+                ? "These results are final. Later changes to activity logs don't affect them."
+                : standings?.status === "upcoming"
+                  ? `Progress starts counting on ${shortDate(shownChallenge?.startDate ?? "")}.`
+                  : "Updates as participants log qualifying activities."}
+              {standings && standings.privateCount > 0
+                ? ` ${standings.privateCount} participant${standings.privateCount === 1 ? " keeps their" : "s keep their"} spot private.`
+                : ""}
+            </Text>
 
-            <Text style={s.sectionTitle}>Your participation</Text>
-            <View style={s.card}>
-              {forum.me ? (
-                <>
+            {!standings?.me && forum.me && (
+              <>
+                <Text style={s.sectionTitle}>Your participation</Text>
+                <View style={s.card}>
                   <View style={s.rowBetween}>
                     <Text style={s.body}>
                       You&apos;re in · {forum.me.isPublic ? "Public" : "Private"}
                     </Text>
-                    <TouchableOpacity
-                      style={s.btn}
-                      disabled={busyId === "join"}
-                      onPress={() =>
-                        run(
-                          "share",
-                          () =>
-                            apiFetch(`/api/challenges/${challengeId}/participation`, {
-                              method: "PATCH",
-                              body: JSON.stringify({ isPublic: !forum.me!.isPublic }),
-                            }),
-                          "Couldn't change your visibility.",
-                          forum.me!.isPublic
-                            ? "Your membership is private again."
-                            : "Your membership is now public."
-                        )
-                      }
-                    >
+                    <TouchableOpacity style={s.btn} disabled={busyId === "share"} onPress={toggleShare}>
                       <Text style={s.btnText}>
                         {forum.me.isPublic ? "Make private" : "Share publicly"}
                       </Text>
                     </TouchableOpacity>
                   </View>
-                  <TouchableOpacity style={s.linkBtn} onPress={leave} disabled={busyId === "join"}>
-                    <Text style={s.linkText}>Leave challenge</Text>
-                  </TouchableOpacity>
-                </>
-              ) : (
-                <>
-                  <Text style={s.body}>Join to meet other participants. You can share it later.</Text>
-                  {completed ? (
-                    <Text style={s.muted}>This challenge has ended, so new participants can&apos;t join.</Text>
-                  ) : (
-                    <View style={s.btnRow}>
-                      <TouchableOpacity
-                        style={s.btn}
-                        disabled={busyId === "join"}
-                        onPress={() => join(false)}
-                      >
-                        <Text style={s.btnText}>Join privately</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[s.btn, s.btnFilled]}
-                        disabled={busyId === "join"}
-                        onPress={() => join(true)}
-                      >
-                        <Text style={[s.btnText, s.btnFilledText]}>Join &amp; share</Text>
-                      </TouchableOpacity>
-                    </View>
+                  {!completed && (
+                    <TouchableOpacity style={s.linkBtn} onPress={leave} disabled={busyId === "join"}>
+                      <Text style={s.linkText}>Leave challenge</Text>
+                    </TouchableOpacity>
                   )}
-                </>
-              )}
-              <Text style={s.note}>
-                Private memberships and private goals are never shown to other participants.
-              </Text>
-            </View>
+                </View>
+              </>
+            )}
 
             <Text style={s.sectionTitle}>Forum · public participants ({forum.participants.length})</Text>
             {forum.participants.length === 0 ? (
@@ -515,7 +548,7 @@ export default function ChallengeForumScreen() {
                     <View style={{ flex: 1, marginLeft: 10 }}>
                       <Text style={s.personName}>{person.name}</Text>
                       {!!person.username && <Text style={s.muted}>@{person.username}</Text>}
-                      <Text style={s.muted}>Joined {day(person.joinedAt)}</Text>
+                      <Text style={s.muted}>Joined {shortDate(person.joinedAt)}</Text>
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={UI.muted} />
                   </TouchableOpacity>
@@ -609,6 +642,139 @@ export default function ChallengeForumScreen() {
   );
 }
 
+/** Your own rank, progress and visibility — always visible to you, even when private. */
+function MyStanding({
+  me,
+  standings,
+  busy,
+  onToggleShare,
+  onLeave,
+}: {
+  me: NonNullable<Standings["me"]>;
+  standings: Standings;
+  busy: boolean;
+  onToggleShare: () => void;
+  onLeave: () => void;
+}) {
+  const over = standings.direction === "at_most" && !me.achieved;
+  const started = standings.status !== "upcoming";
+  return (
+    <View style={[s.card, s.standingCard]}>
+      <View style={s.standingTop}>
+        <View style={s.bigRank} accessibilityLabel={`You are ranked ${me.rank} of ${me.outOf}`}>
+          <Text style={s.bigRankText}>#{me.rank}</Text>
+          <Text style={s.bigRankOf}>of {me.outOf}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.standingValue}>
+            {fmt(me.current)}
+            <Text style={s.standingUnit}>
+              {" "}
+              / {standings.direction === "at_most" ? "max " : ""}
+              {fmt(me.target)} {me.unit}
+            </Text>
+          </Text>
+          <Text style={[s.standingLine, (over || me.achieved) && { color: over ? RED : UI.greenDark }]}>
+            {started ? progressLine(me, standings.direction, standings.final) : "Starts soon — log activities once it begins"}
+          </Text>
+        </View>
+        {me.achieved && standings.direction === "at_least" && (
+          <Ionicons name="checkmark-circle" size={26} color={UI.green} />
+        )}
+      </View>
+      <View style={s.progressTrack}>
+        <View
+          style={[
+            s.progressFill,
+            over && { backgroundColor: RED },
+            { width: `${Math.min(100, Math.max(0, me.percent))}%` },
+          ]}
+        />
+      </View>
+      {standings.final && (
+        <Text style={s.finalLine}>
+          {me.achieved ? "🎉 You completed this challenge." : "This challenge has ended."} Your result is final.
+        </Text>
+      )}
+      <View style={[s.rowBetween, s.visibilityRow]}>
+        <View style={s.visibilityInfo}>
+          <Ionicons name={me.isPublic ? "globe-outline" : "lock-closed-outline"} size={15} color={UI.muted} />
+          <Text style={s.visibilityText}>
+            {me.isPublic ? "Shown on the public leaderboard" : "Private: only you see your position"}
+          </Text>
+        </View>
+        <TouchableOpacity style={s.btn} disabled={busy} onPress={onToggleShare}>
+          <Text style={s.btnText}>{me.isPublic ? "Make private" : "Share"}</Text>
+        </TouchableOpacity>
+      </View>
+      {!standings.final && (
+        <TouchableOpacity style={s.linkBtn} onPress={onLeave} disabled={busy}>
+          <Text style={s.linkText}>Leave challenge</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+/** One leaderboard line: rank (medal for top 3), name, progress bar. */
+function LeaderRow({
+  row,
+  direction,
+  first,
+  onPress,
+}: {
+  row: LeaderboardRow;
+  direction: "at_least" | "at_most";
+  first: boolean;
+  onPress?: () => void;
+}) {
+  const medal = row.rank <= 3 ? MEDALS[row.rank - 1] : null;
+  const over = direction === "at_most" && !row.achieved;
+  return (
+    <TouchableOpacity
+      style={[s.leaderRow, !first && s.leaderDivider, row.isMe && s.leaderMine]}
+      disabled={!onPress}
+      onPress={onPress}
+      activeOpacity={0.6}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={`Rank ${row.rank}, ${row.isMe ? "you" : row.name}, ${fmt(row.current)} of ${fmt(row.target)} ${row.unit}`}
+    >
+      <View style={[s.rankBox, medal ? { backgroundColor: medal } : null]}>
+        <Text style={[s.rankText, medal ? { color: "#FFF" } : null]}>{row.rank}</Text>
+      </View>
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <View style={s.rowBetween}>
+          <View style={s.leaderNameRow}>
+            <Text style={s.personName} numberOfLines={1}>
+              {row.name}
+            </Text>
+            {row.isMe && (
+              <View style={s.youTag}>
+                <Text style={s.youTagText}>You</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[s.progressText, over && { color: RED }]}>
+            {fmt(row.current)}/{fmt(row.target)} {row.unit}
+          </Text>
+        </View>
+        <View style={[s.progressTrack, s.progressThin]}>
+          <View
+            style={[
+              s.progressFill,
+              over && { backgroundColor: RED },
+              { width: `${Math.min(100, Math.max(0, row.percent))}%` },
+            ]}
+          />
+        </View>
+      </View>
+      {row.achieved && direction === "at_least" && (
+        <Ionicons name="checkmark-circle" size={18} color={UI.green} style={{ marginLeft: 8 }} />
+      )}
+    </TouchableOpacity>
+  );
+}
+
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: UI.bg },
   content: { padding: 20, paddingBottom: 40 },
@@ -634,7 +800,48 @@ const s = StyleSheet.create({
   statusText: { color: UI.greenDark, fontSize: 11, fontWeight: "700", textTransform: "capitalize" },
   statusPillCompleted: { backgroundColor: "#ECECEC" },
   statusTextCompleted: { color: UI.muted },
-  leaderRow: { flexDirection: "row", alignItems: "center" },
+  leaderRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 14 },
+  leaderDivider: { borderTopWidth: 1, borderTopColor: UI.hairline },
+  leaderMine: { backgroundColor: UI.greenSoft },
+  leaderNameRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  youTag: { backgroundColor: UI.green, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 },
+  youTagText: { color: "#FFF", fontSize: 10, fontWeight: "800" },
+  boardCard: { padding: 0, overflow: "hidden" },
+  boardNote: { fontSize: 12, color: UI.muted, lineHeight: 18, marginTop: -2, marginBottom: 6, paddingHorizontal: 4 },
+  progressThin: { height: 6, marginTop: 6 },
+  sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  liveTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: UI.greenSoft,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    marginTop: 4,
+  },
+  liveTagText: { fontSize: 11, fontWeight: "700", color: UI.greenDark },
+  finalTag: { backgroundColor: "#ECECEC" },
+  finalTagText: { color: UI.muted },
+  standingCard: { borderWidth: 1, borderColor: "rgba(46,125,50,0.18)" },
+  standingTop: { flexDirection: "row", alignItems: "center", gap: 14 },
+  bigRank: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: UI.green,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bigRankText: { color: "#FFF", fontSize: 22, fontWeight: "800" },
+  bigRankOf: { color: "rgba(255,255,255,0.85)", fontSize: 11, fontWeight: "600" },
+  standingValue: { fontSize: 22, fontWeight: "800", color: UI.ink },
+  standingUnit: { fontSize: 13, fontWeight: "600", color: UI.muted },
+  standingLine: { fontSize: 13, color: UI.muted, marginTop: 2 },
+  finalLine: { fontSize: 13, color: UI.ink, marginTop: 12 },
+  visibilityRow: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: UI.hairline },
+  visibilityInfo: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1 },
+  visibilityText: { fontSize: 12, color: UI.muted, flexShrink: 1 },
   rankBox: {
     width: 32,
     height: 32,

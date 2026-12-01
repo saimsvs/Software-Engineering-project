@@ -36,8 +36,19 @@ export function targetText(challenge: ChallengeDisplay): string {
   return `${direction} ${fmt(challenge.targetValue)} ${challenge.targetUnit}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Nov 27" (or "Nov 27, 2025" when it isn't this year). Falls back to the raw date. */
+export function shortDate(value: string, withYear = false): string {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return day(value);
+  const text = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return withYear || d.getFullYear() !== new Date().getFullYear() ? `${text}, ${d.getFullYear()}` : text;
+}
+
+/** "Nov 27 – Dec 3" */
 export function durationText(challenge: ChallengeDisplay): string {
-  return `${day(challenge.startDate)} – ${day(challenge.endDate)}`;
+  return `${shortDate(challenge.startDate)} – ${shortDate(challenge.endDate)}`;
 }
 
 export function activityLabels(ids?: string[] | null): string[] {
