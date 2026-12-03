@@ -148,13 +148,3 @@ The backend deploys to Render using `render.yaml`:
 
 ---
 
-## Team
-
-| Member | GitHub |
-|---|---|
-| Saim Asad | @saimsvs |
-| Umama Muhammad | |
-| Neil | @Neil-16 |
-| _add others_ | |
-
-
